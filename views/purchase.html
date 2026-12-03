@@ -13,8 +13,11 @@
     .wrap { padding: 14px; }
     .stats-bar {
       background: #fff; border-radius: 12px; padding: 14px 8px;
-      display: grid; grid-template-columns: repeat(4, 1fr); text-align: center;
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center;
       box-shadow: 0 2px 8px rgba(0,0,0,0.04); margin-bottom: 14px;
+    }
+    @media (max-width: 390px) {
+      .stats-bar { grid-template-columns: repeat(2, 1fr); gap: 10px; }
     }
     .st-val { font-size: 14px; font-weight: 700; color: #111827; }
     .st-lbl { font-size: 11px; color: #6b7280; margin-top: 2px; }

@@ -20,16 +20,20 @@ body {
   background: #F5E6EA;
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  overflow-x: hidden;
 }
 
 .app-shell {
   max-width: 480px;
+  width: 100%;
   margin: 0 auto;
   min-height: 100vh;
   background: var(--bg-page);
   position: relative;
-  padding-bottom: 84px;
+  padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
   box-shadow: 0 0 32px rgba(15, 23, 42, 0.08);
+  overflow-x: hidden;
 }
 
 .top-header {
