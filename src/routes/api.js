@@ -15,24 +15,40 @@ const {
 
 const router = express.Router();
 
-function formatHHMM(val, fallback = '07:00') {
-  const s = String(val ?? '').trim();
-  if (/^\d{1,2}:[0-5]\d$/.test(s)) {
-    const [h, m] = s.split(':');
-    return `${String(parseInt(h, 10)).padStart(2, '0')}:${m}`;
+function parseTimeToMinutes(val, fallbackMin) {
+  const s = String(val ?? '').trim().toUpperCase();
+  const ampmMatch = s.match(/^(\d{1,2}):([0-5]\d)\s*(AM|PM)$/);
+  if (ampmMatch) {
+    let h = parseInt(ampmMatch[1], 10);
+    const m = parseInt(ampmMatch[2], 10);
+    const mer = ampmMatch[3];
+    if (h >= 1 && h <= 12) {
+      if (mer === 'AM' && h === 12) h = 0;
+      else if (mer === 'PM' && h !== 12) h += 12;
+      return h * 60 + m;
+    }
+  }
+  const h24Match = s.match(/^(\d{1,2}):([0-5]\d)$/);
+  if (h24Match) {
+    const h = parseInt(h24Match[1], 10);
+    const m = parseInt(h24Match[2], 10);
+    if (h >= 0 && h <= 23) return h * 60 + m;
   }
   if (/^\d{1,2}$/.test(s)) {
     const h = Math.min(23, Math.max(0, parseInt(s, 10)));
-    return `${String(h).padStart(2, '0')}:00`;
+    return h * 60;
   }
-  return fallback;
+  return fallbackMin;
 }
 
-function parseTimeToMinutes(val, fallbackMin) {
-  const hhmm = formatHHMM(val, null);
-  if (!hhmm) return fallbackMin;
-  const [h, m] = hhmm.split(':').map(Number);
-  return h * 60 + m;
+function format12Hour(val, fallback = '07:00 AM') {
+  const mins = parseTimeToMinutes(val, null);
+  if (mins === null) return fallback;
+  const h24 = Math.floor(mins / 60) % 24;
+  const m = mins % 60;
+  const mer = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${mer}`;
 }
 
 function maskPhone(phone) {
@@ -171,9 +187,9 @@ router.get('/me', requireUserApi, (req, res) => {
     settings: {
       min_withdrawal: parseFloat(settings.min_withdrawal || '150'),
       max_withdrawal: parseFloat(settings.max_withdrawal || '50000'),
-      withdrawal_fee_pct: parseFloat(settings.withdrawal_fee_pct || '0'),
-      withdrawal_start_hour: formatHHMM(settings.withdrawal_start_hour, '07:00'),
-      withdrawal_end_hour: formatHHMM(settings.withdrawal_end_hour, '18:00'),
+      withdrawal_fee_pct: parseFloat(settings.withdrawal_fee_pct || '10'),
+      withdrawal_start_hour: format12Hour(settings.withdrawal_start_hour, '07:00 AM'),
+      withdrawal_end_hour: format12Hour(settings.withdrawal_end_hour, '06:00 PM'),
       min_investment: parseFloat(settings.min_investment || '295'),
       comm_l1_pct: parseFloat(settings.comm_l1_pct || '10'),
       comm_l2_pct: parseFloat(settings.comm_l2_pct || '2'),
@@ -403,10 +419,12 @@ router.post('/withdraw', requireUserApi, (req, res) => {
   const minW = parseFloat(getSetting('min_withdrawal', '150'));
   const maxW = parseFloat(getSetting('max_withdrawal', '50000'));
   const feePct = parseFloat(getSetting('withdrawal_fee_pct', '10'));
-  const startStr = formatHHMM(getSetting('withdrawal_start_hour', '07:00'), '07:00');
-  const endStr = formatHHMM(getSetting('withdrawal_end_hour', '18:00'), '18:00');
-  const startMin = parseTimeToMinutes(startStr, 7 * 60);
-  const endMin = parseTimeToMinutes(endStr, 18 * 60);
+  const rawStart = getSetting('withdrawal_start_hour', '07:00 AM');
+  const rawEnd = getSetting('withdrawal_end_hour', '06:00 PM');
+  const startStr = format12Hour(rawStart, '07:00 AM');
+  const endStr = format12Hour(rawEnd, '06:00 PM');
+  const startMin = parseTimeToMinutes(rawStart, 7 * 60);
+  const endMin = parseTimeToMinutes(rawEnd, 18 * 60);
   const requirePlan = getSetting('require_plan_for_withdraw', '1') === '1';
 
   const bank = db.prepare('SELECT * FROM bank_accounts WHERE user_id = ?').get(req.user.id);
@@ -418,7 +436,9 @@ router.post('/withdraw', requireUserApi, (req, res) => {
   const istNow = new Date(Date.now() + 330 * 60 * 1000);
   const nowMin = istNow.getUTCHours() * 60 + istNow.getUTCMinutes();
   const inWindow =
-    startMin <= endMin
+    startMin === endMin
+      ? true
+      : startMin < endMin
       ? nowMin >= startMin && nowMin <= endMin
       : nowMin >= startMin || nowMin <= endMin;
 

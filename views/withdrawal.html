@@ -153,8 +153,8 @@
       }
       if (res.settings) {
         feePct = res.settings.withdrawal_fee_pct || 0;
-        const sTime = String(res.settings.withdrawal_start_hour || '07:00');
-        const eTime = String(res.settings.withdrawal_end_hour || '18:00');
+        const sTime = String(res.settings.withdrawal_start_hour || '07:00 AM');
+        const eTime = String(res.settings.withdrawal_end_hour || '06:00 PM');
         document.getElementById('hoursText').textContent = `Operational Hours: ${sTime} - ${eTime}`;
         document.getElementById('feeBadge').textContent = `Fee: ${feePct}%`;
         document.getElementById('feeLabel').textContent = `Service Fee (${feePct}%):`;
