@@ -15,6 +15,26 @@ const {
 
 const router = express.Router();
 
+function formatHHMM(val, fallback = '07:00') {
+  const s = String(val ?? '').trim();
+  if (/^\d{1,2}:[0-5]\d$/.test(s)) {
+    const [h, m] = s.split(':');
+    return `${String(parseInt(h, 10)).padStart(2, '0')}:${m}`;
+  }
+  if (/^\d{1,2}$/.test(s)) {
+    const h = Math.min(23, Math.max(0, parseInt(s, 10)));
+    return `${String(h).padStart(2, '0')}:00`;
+  }
+  return fallback;
+}
+
+function parseTimeToMinutes(val, fallbackMin) {
+  const hhmm = formatHHMM(val, null);
+  if (!hhmm) return fallbackMin;
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+}
+
 function maskPhone(phone) {
   const s = String(phone || '');
   if (s.length < 7) return s;
@@ -152,8 +172,8 @@ router.get('/me', requireUserApi, (req, res) => {
       min_withdrawal: parseFloat(settings.min_withdrawal || '150'),
       max_withdrawal: parseFloat(settings.max_withdrawal || '50000'),
       withdrawal_fee_pct: parseFloat(settings.withdrawal_fee_pct || '0'),
-      withdrawal_start_hour: parseInt(settings.withdrawal_start_hour || '7', 10),
-      withdrawal_end_hour: parseInt(settings.withdrawal_end_hour || '18', 10),
+      withdrawal_start_hour: formatHHMM(settings.withdrawal_start_hour, '07:00'),
+      withdrawal_end_hour: formatHHMM(settings.withdrawal_end_hour, '18:00'),
       min_investment: parseFloat(settings.min_investment || '295'),
       comm_l1_pct: parseFloat(settings.comm_l1_pct || '10'),
       comm_l2_pct: parseFloat(settings.comm_l2_pct || '2'),
@@ -382,9 +402,11 @@ router.post('/withdraw', requireUserApi, (req, res) => {
   const amount = parseFloat(req.body?.amount);
   const minW = parseFloat(getSetting('min_withdrawal', '150'));
   const maxW = parseFloat(getSetting('max_withdrawal', '50000'));
-  const feePct = parseFloat(getSetting('withdrawal_fee_pct', '0'));
-  const startH = parseInt(getSetting('withdrawal_start_hour', '7'), 10);
-  const endH = parseInt(getSetting('withdrawal_end_hour', '18'), 10);
+  const feePct = parseFloat(getSetting('withdrawal_fee_pct', '10'));
+  const startStr = formatHHMM(getSetting('withdrawal_start_hour', '07:00'), '07:00');
+  const endStr = formatHHMM(getSetting('withdrawal_end_hour', '18:00'), '18:00');
+  const startMin = parseTimeToMinutes(startStr, 7 * 60);
+  const endMin = parseTimeToMinutes(endStr, 18 * 60);
   const requirePlan = getSetting('require_plan_for_withdraw', '1') === '1';
 
   const bank = db.prepare('SELECT * FROM bank_accounts WHERE user_id = ?').get(req.user.id);
@@ -392,11 +414,18 @@ router.post('/withdraw', requireUserApi, (req, res) => {
     return res.status(400).json({ ok: false, error: 'Please bind your bank account first.' });
   }
 
-  const nowHour = new Date().getHours();
-  if (nowHour < startH || nowHour >= endH) {
+  // Current time in IST (UTC+5:30)
+  const istNow = new Date(Date.now() + 330 * 60 * 1000);
+  const nowMin = istNow.getUTCHours() * 60 + istNow.getUTCMinutes();
+  const inWindow =
+    startMin <= endMin
+      ? nowMin >= startMin && nowMin <= endMin
+      : nowMin >= startMin || nowMin <= endMin;
+
+  if (!inWindow) {
     return res.status(400).json({
       ok: false,
-      error: `Withdrawals are only available between ${String(startH).padStart(2, '0')}:00 and ${String(endH).padStart(2, '0')}:00.`,
+      error: `Withdrawals are only available between ${startStr} and ${endStr} (IST).`,
     });
   }
 

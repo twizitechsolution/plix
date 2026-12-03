@@ -153,13 +153,13 @@
       }
       if (res.settings) {
         feePct = res.settings.withdrawal_fee_pct || 0;
-        const sH = String(res.settings.withdrawal_start_hour).padStart(2, '0');
-        const eH = String(res.settings.withdrawal_end_hour).padStart(2, '0');
-        document.getElementById('hoursText').textContent = `Operational Hours: ${sH}:00 - ${eH}:00`;
+        const sTime = String(res.settings.withdrawal_start_hour || '07:00');
+        const eTime = String(res.settings.withdrawal_end_hour || '18:00');
+        document.getElementById('hoursText').textContent = `Operational Hours: ${sTime} - ${eTime}`;
         document.getElementById('feeBadge').textContent = `Fee: ${feePct}%`;
         document.getElementById('feeLabel').textContent = `Service Fee (${feePct}%):`;
         document.getElementById('guideMinMax').textContent = `Minimum withdrawal is ₹${res.settings.min_withdrawal}, maximum is ₹${res.settings.max_withdrawal} per request.`;
-        document.getElementById('guideHours').textContent = `Withdrawal hours: Daily from ${sH}:00 to ${eH}:00.`;
+        document.getElementById('guideHours').textContent = `Withdrawal hours: Daily from ${sTime} to ${eTime}.`;
         document.getElementById('guideFee').textContent = `Tax and banking processing charge is ${feePct}%.`;
       }
     })();
