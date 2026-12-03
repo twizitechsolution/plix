@@ -85,7 +85,7 @@
     .modal-card { width: 100%; max-width: 500px; background: #fff; border-radius: 14px; padding: 20px; max-height: 90vh; overflow-y: auto; }
     .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
     #adminToast {
-      position: fixed; bottom: 24px; right: 24px; background: #1e0836; color: #fff;
+      position: fixed; bottom: 24px; right: 24px; background: #5C0A28; color: #fff;
       padding: 12px 18px; border-radius: 10px; font-size: 13px; font-weight: 500;
       z-index: 9999; display: none; box-shadow: 0 10px 25px rgba(0,0,0,0.2);
     }
@@ -396,7 +396,7 @@
         <div class="kpi-card"><div class="kpi-lbl">Total User Balances</div><div class="kpi-val">${inr(s.total_balance)}</div><div class="kpi-sub">Platform wallet liability</div></div>
         <div class="kpi-card"><div class="kpi-lbl">Approved Deposits</div><div class="kpi-val" style="color:#16a34a;">${inr(s.approved_deposits_amount)}</div><div class="kpi-sub">${s.approved_deposits_count} orders (${s.pending_deposits_count} pending)</div></div>
         <div class="kpi-card"><div class="kpi-lbl">Approved Withdrawals</div><div class="kpi-val" style="color:#dc2626;">${inr(s.approved_withdrawals_amount)}</div><div class="kpi-sub">${s.approved_withdrawals_count} payouts (${s.pending_withdrawals_count} pending)</div></div>
-        <div class="kpi-card"><div class="kpi-lbl">Active Investments</div><div class="kpi-val" style="color:#4B0082;">${inr(s.active_investments_amount)}</div><div class="kpi-sub">${s.active_investments_count} active plans</div></div>
+        <div class="kpi-card"><div class="kpi-lbl">Active Investments</div><div class="kpi-val" style="color:#9E1946;">${inr(s.active_investments_amount)}</div><div class="kpi-sub">${s.active_investments_count} active plans</div></div>
       `;
     }
 
@@ -661,7 +661,7 @@
         <div class="kpi-card"><div class="kpi-lbl">New Users</div><div class="kpi-val">${s.new_users}</div></div>
         <div class="kpi-card"><div class="kpi-lbl">Deposits (${s.approved_deposits.cnt})</div><div class="kpi-val" style="color:#16a34a;">${inr(s.approved_deposits.total)}</div></div>
         <div class="kpi-card"><div class="kpi-lbl">Withdrawals (${s.approved_withdrawals.cnt})</div><div class="kpi-val" style="color:#dc2626;">${inr(s.approved_withdrawals.total)}</div></div>
-        <div class="kpi-card"><div class="kpi-lbl">Plan Sales (${s.plan_sales.cnt})</div><div class="kpi-val" style="color:#4B0082;">${inr(s.plan_sales.total)}</div></div>
+        <div class="kpi-card"><div class="kpi-lbl">Plan Sales (${s.plan_sales.cnt})</div><div class="kpi-val" style="color:#9E1946;">${inr(s.plan_sales.total)}</div></div>
         <div class="kpi-card"><div class="kpi-lbl">Net Cashflow</div><div class="kpi-val">${inr(s.net_cashflow)}</div></div>
       `;
       document.getElementById('reportTxTbody').innerHTML = (s.transactions_by_type || [])
