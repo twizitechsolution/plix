@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Withdraw Balance |Gritzo</title>
+  <title>Withdraw Balance | PLIX</title>
   <link rel="icon" href="/assets/img/logo.png" />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
@@ -96,9 +96,9 @@
       <div class="form-card">
         <div class="guide-title">Withdrawal Guidelines</div>
         <ul class="guide-list" id="guideList">
-          <li>Minimum withdrawal is ₹150, maximum is ₹50000 per request.</li>
-          <li>Withdrawal hours: Daily from 07:00 to 18:00.</li>
-          <li>Tax and banking processing charge is 0%.</li>
+          <li id="guideMinMax">Minimum withdrawal is ₹150, maximum is ₹50000 per request.</li>
+          <li id="guideHours">Withdrawal hours: Daily from 07:00 to 18:00.</li>
+          <li id="guideFee">Tax and banking processing charge is 10%.</li>
           <li>Amounts are credited directly to your bound bank account via IMPS/NEFT.</li>
           <li>Withdrawal is allowed only for users with at least 1 successful purchase.</li>
         </ul>
@@ -158,6 +158,9 @@
         document.getElementById('hoursText').textContent = `Operational Hours: ${sH}:00 - ${eH}:00`;
         document.getElementById('feeBadge').textContent = `Fee: ${feePct}%`;
         document.getElementById('feeLabel').textContent = `Service Fee (${feePct}%):`;
+        document.getElementById('guideMinMax').textContent = `Minimum withdrawal is ₹${res.settings.min_withdrawal}, maximum is ₹${res.settings.max_withdrawal} per request.`;
+        document.getElementById('guideHours').textContent = `Withdrawal hours: Daily from ${sH}:00 to ${eH}:00.`;
+        document.getElementById('guideFee').textContent = `Tax and banking processing charge is ${feePct}%.`;
       }
     })();
 

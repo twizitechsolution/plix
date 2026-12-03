@@ -161,7 +161,7 @@ function seedData() {
   const defaultSettings = {
     min_withdrawal: '150',
     max_withdrawal: '50000',
-    withdrawal_fee_pct: '0',
+    withdrawal_fee_pct: '10',
     withdrawal_start_hour: '7',
     withdrawal_end_hour: '18',
     require_plan_for_withdraw: '1',

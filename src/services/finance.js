@@ -18,38 +18,28 @@ function recordTransaction(userId, type, category, amount, direction, descriptio
 }
 
 function distributeCommissions(sourceUserId, baseAmount, reasonLabel = 'Plan Purchase') {
-  const pcts = [
-    parseFloat(getSetting('comm_l1_pct', '10')) || 0,
-    parseFloat(getSetting('comm_l2_pct', '2')) || 0,
-    parseFloat(getSetting('comm_l3_pct', '1')) || 0,
-  ];
+  const l1Pct = parseFloat(getSetting('comm_l1_pct', '10')) || 0;
+  if (l1Pct <= 0) return;
 
-  let currentUser = db.prepare('SELECT id, referred_by, phone FROM users WHERE id = ?').get(sourceUserId);
-  if (!currentUser) return;
+  const currentUser = db.prepare('SELECT id, referred_by FROM users WHERE id = ?').get(sourceUserId);
+  if (!currentUser || !currentUser.referred_by) return;
 
-  for (let level = 1; level <= 3; level++) {
-    if (!currentUser.referred_by) break;
-    const upline = db
-      .prepare('SELECT id, referred_by, status FROM users WHERE id = ?')
-      .get(currentUser.referred_by);
-    if (!upline) break;
+  const upline = db
+    .prepare('SELECT id, status FROM users WHERE id = ?')
+    .get(currentUser.referred_by);
+  if (!upline || upline.status !== 'active') return;
 
-    const pct = pcts[level - 1];
-    if (pct > 0 && upline.status === 'active') {
-      const commission = Math.round(baseAmount * (pct / 100) * 100) / 100;
-      if (commission > 0) {
-        db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').run(commission, upline.id);
-        recordTransaction(
-          upline.id,
-          'commission',
-          'all',
-          commission,
-          'credit',
-          `Level ${level} Commission (${pct}%) from ${reasonLabel}`
-        );
-      }
-    }
-    currentUser = upline;
+  const commission = Math.round(baseAmount * (l1Pct / 100) * 100) / 100;
+  if (commission > 0) {
+    db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').run(commission, upline.id);
+    recordTransaction(
+      upline.id,
+      'commission',
+      'all',
+      commission,
+      'credit',
+      `Level 1 Commission (${l1Pct}%) from ${reasonLabel}`
+    );
   }
 }
 
@@ -131,37 +121,12 @@ function getTeamData(userId) {
     )
     .all(userId);
 
-  const l1Ids = l1.map((u) => u.id);
-  let l2 = [];
-  if (l1Ids.length > 0) {
-    const placeholders = l1Ids.map(() => '?').join(',');
-    l2 = db
-      .prepare(
-        `SELECT id, name, phone, vip_level, total_recharge, created_at FROM users WHERE referred_by IN (${placeholders}) ORDER BY id DESC`
-      )
-      .all(...l1Ids);
-  }
-
-  const l2Ids = l2.map((u) => u.id);
-  let l3 = [];
-  if (l2Ids.length > 0) {
-    const placeholders = l2Ids.map(() => '?').join(',');
-    l3 = db
-      .prepare(
-        `SELECT id, name, phone, vip_level, total_recharge, created_at FROM users WHERE referred_by IN (${placeholders}) ORDER BY id DESC`
-      )
-      .all(...l2Ids);
-  }
-
-  const allMembers = [
-    ...l1.map((m) => ({ ...m, level: 1 })),
-    ...l2.map((m) => ({ ...m, level: 2 })),
-    ...l3.map((m) => ({ ...m, level: 3 })),
-  ];
-
+  const allMembers = l1.map((m) => ({ ...m, level: 1 }));
   const teamRecharge = allMembers.reduce((sum, m) => sum + (m.total_recharge || 0), 0);
   const commissionRow = db
-    .prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE user_id = ? AND type = 'commission'")
+    .prepare(
+      "SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE user_id = ? AND type = 'commission' AND description LIKE 'Level 1%'"
+    )
     .get(userId);
 
   return {
