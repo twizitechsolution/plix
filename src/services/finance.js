@@ -53,14 +53,26 @@ function distributeCommissions(sourceUserId, baseAmount, reasonLabel = 'Plan Pur
   }
 }
 
-function creditDueDailyIncome(userId = null) {
-  const whereClause = userId ? "WHERE status = 'active' AND user_id = ?" : "WHERE status = 'active'";
-  const activePlans = userId
-    ? db.prepare(`SELECT * FROM user_plans ${whereClause}`).all(userId)
+function getISTDateStr(dateInput = new Date()) {
+  const d = typeof dateInput === 'string'
+    ? new Date(dateInput.includes('T') ? dateInput : dateInput.replace(' ', 'T') + 'Z')
+    : dateInput;
+  if (Number.isNaN(d.getTime())) return null;
+  const istMs = d.getTime() + 330 * 60 * 1000;
+  return new Date(istMs).toISOString().slice(0, 10);
+}
+
+function creditDueDailyIncome(userId = null, options = {}) {
+  const mode = typeof userId === 'object' && userId !== null ? (userId.mode || 'auto') : (options.mode || 'auto');
+  const targetUserId = typeof userId === 'object' ? null : userId;
+
+  const whereClause = targetUserId ? "WHERE status = 'active' AND user_id = ?" : "WHERE status = 'active'";
+  const activePlans = targetUserId
+    ? db.prepare(`SELECT * FROM user_plans ${whereClause}`).all(targetUserId)
     : db.prepare(`SELECT * FROM user_plans ${whereClause}`).all();
 
-  const nowMs = Date.now();
-  const dayMs = 24 * 60 * 60 * 1000;
+  const todayIST = getISTDateStr(new Date());
+  const nowSql = new Date().toISOString().slice(0, 19).replace('T', ' ');
   let totalCreditedCount = 0;
 
   for (const up of activePlans) {
@@ -69,41 +81,44 @@ function creditDueDailyIncome(userId = null) {
       continue;
     }
 
-    const baseTimeStr = up.last_credited_at || up.created_at;
-    const baseMs = new Date(baseTimeStr.replace(' ', 'T') + 'Z').getTime();
-    if (Number.isNaN(baseMs)) continue;
+    const lastCreditedIST = up.last_credited_at ? getISTDateStr(up.last_credited_at) : null;
+    if (lastCreditedIST === todayIST) {
+      continue;
+    }
 
-    const elapsedDays = Math.floor((nowMs - baseMs) / dayMs);
-    if (elapsedDays <= 0) continue;
+    if (mode === 'auto') {
+      const createdIST = getISTDateStr(up.created_at);
+      if (createdIST === todayIST) {
+        continue;
+      }
+    }
 
-    const remainingDays = up.cycle_days - up.days_credited;
-    const daysToCredit = Math.min(elapsedDays, remainingDays);
-    if (daysToCredit <= 0) continue;
-
-    const creditAmount = Math.round(up.daily_income * daysToCredit * 100) / 100;
-    const newDaysCredited = up.days_credited + daysToCredit;
+    const creditAmount = Math.round(up.daily_income * 100) / 100;
+    const newDaysCredited = up.days_credited + 1;
     const newStatus = newDaysCredited >= up.cycle_days ? 'completed' : 'active';
-    const newLastCredited = new Date(baseMs + daysToCredit * dayMs)
-      .toISOString()
-      .slice(0, 19)
-      .replace('T', ' ');
 
-    db.prepare(
-      `UPDATE user_plans
-       SET days_credited = ?, total_earned = total_earned + ?, status = ?, last_credited_at = ?
-       WHERE id = ?`
-    ).run(newDaysCredited, creditAmount, newStatus, newLastCredited, up.id);
+    db.exec('BEGIN');
+    try {
+      db.prepare(
+        `UPDATE user_plans
+         SET days_credited = ?, total_earned = total_earned + ?, status = ?, last_credited_at = ?
+         WHERE id = ?`
+      ).run(newDaysCredited, creditAmount, newStatus, nowSql, up.id);
 
-    db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').run(creditAmount, up.user_id);
-    recordTransaction(
-      up.user_id,
-      'daily_income',
-      'all',
-      creditAmount,
-      'credit',
-      `Daily Income (${daysToCredit}d) - ${up.plan_title}`
-    );
-    totalCreditedCount += daysToCredit;
+      db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').run(creditAmount, up.user_id);
+      recordTransaction(
+        up.user_id,
+        'daily_income',
+        'all',
+        creditAmount,
+        'credit',
+        `Daily Income (Day ${newDaysCredited}/${up.cycle_days}) - ${up.plan_title}`
+      );
+      db.exec('COMMIT');
+      totalCreditedCount += 1;
+    } catch (err) {
+      db.exec('ROLLBACK');
+    }
   }
 
   return totalCreditedCount;
@@ -213,6 +228,7 @@ module.exports = {
   recordTransaction,
   distributeCommissions,
   creditDueDailyIncome,
+  getISTDateStr,
   getTeamData,
   getTodayDateStr,
   getMissionStatus,

@@ -445,8 +445,14 @@ router.post('/settings/qr', requireAdminApi, upload.single('qr_image'), (req, re
 });
 
 router.post('/credit-daily-income', requireAdminApi, (_req, res) => {
-  const credited = creditDueDailyIncome(null);
-  res.json({ ok: true, credited_cycles: credited, message: `Processed ${credited} due daily income cycles.` });
+  const credited = creditDueDailyIncome(null, { mode: 'manual' });
+  res.json({
+    ok: true,
+    credited_cycles: credited,
+    message: credited > 0
+      ? `Credited daily income for ${credited} active plan(s)!`
+      : 'All active plans have already been credited for today.',
+  });
 });
 
 // Reports
