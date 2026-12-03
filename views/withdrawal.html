@@ -141,9 +141,8 @@
       document.getElementById('netVal').textContent = Gritzo.formatINR(net);
     });
 
-    (async () => {
-      const res = await Gritzo.api('/api/me');
-      if (!res.ok) return;
+    function applyMeData(res) {
+      if (!res || !res.user) return;
       document.getElementById('balVal').textContent = Gritzo.formatINR(res.user.balance);
       if (res.bank) {
         const acct = res.bank.bank_account;
@@ -162,7 +161,14 @@
         document.getElementById('guideHours').textContent = `Withdrawal hours: Daily from ${sTime} to ${eTime}.`;
         document.getElementById('guideFee').textContent = `Tax and banking processing charge is ${feePct}%.`;
       }
-    })();
+    }
+
+    if (window.__USER_ME__) {
+      applyMeData(window.__USER_ME__);
+      window.__USER_ME__ = null;
+    } else {
+      Gritzo.api('/api/me').then((res) => { if (res.ok) applyMeData(res); });
+    }
 
     document.getElementById('withdrawForm').addEventListener('submit', async (e) => {
       e.preventDefault();
