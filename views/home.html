@@ -276,10 +276,56 @@
       justify-content: center;
       gap: 8px;
     }
-    .popup-btn.primary { background: #9E1946; color: #fff; }
+    .popup-btn.primary { background: linear-gradient(135deg, #5C0A28, #9E1946); color: #fff; box-shadow: 0 4px 12px rgba(158, 25, 70, 0.25); }
     .popup-btn.secondary { background: #f1f5f9; color: #334155; }
-    .popup-btn.telegram { background: #0284c7; color: #fff; text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 6px; }
+    .popup-btn.telegram { background: linear-gradient(135deg, #0284c7, #0ea5e9); color: #fff; text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 6px; box-shadow: 0 4px 12px rgba(2, 132, 199, 0.22); }
     .buy-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed #e2e8f0; font-size: 13px; }
+
+    /* Upgraded Official Announcement Modal */
+    .notice-hero-head {
+      background: linear-gradient(135deg, #4A071E 0%, #9E1946 100%);
+      color: #fff;
+      padding: 16px 16px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .notice-brand { display: flex; align-items: center; gap: 10px; }
+    .notice-brand img { width: 32px; height: 32px; border-radius: 9px; background: #fff; padding: 2px; }
+    .notice-title { font-size: 15px; font-weight: 800; letter-spacing: 0.2px; }
+    .notice-sub { font-size: 10.5px; opacity: 0.88; font-weight: 500; }
+    .notice-welcome-box {
+      background: #FFF1F2;
+      border-left: 4px solid #9E1946;
+      border-radius: 10px;
+      padding: 11px 12px;
+      margin-bottom: 12px;
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: #3F1D28;
+    }
+    .notice-welcome-box strong { color: #9E1946; display: block; font-size: 13px; margin-bottom: 3px; }
+    .notice-highlights { display: flex; flex-direction: column; gap: 8px; }
+    .notice-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #FFF5F7;
+      border: 1px solid #FECDD3;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 12.5px;
+    }
+    .notice-row-left { display: flex; align-items: center; gap: 8px; font-weight: 600; color: #5C0A28; }
+    .notice-row-left i { color: #9E1946; font-size: 14px; }
+    .notice-pill {
+      background: linear-gradient(135deg, #5C0A28, #9E1946);
+      color: #fff;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
   </style>
 </head>
 <body>
