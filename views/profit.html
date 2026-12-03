@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>All Income Records |Gritzo</title>
+  <title>All Income Records | PLIX</title>
   <link rel="icon" href="/assets/img/logo.png" />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
@@ -60,9 +60,9 @@
 
     async function switchTab(tab) {
       document.querySelectorAll('.seg-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-      if (tab === 'recharge') document.title = 'Recharge Records |Gritzo';
-      else if (tab === 'withdraw') document.title = 'Withdrawal Records |Gritzo';
-      else document.title = 'All Income Records |Gritzo';
+      if (tab === 'recharge') document.title = 'Recharge Records | PLIX';
+      else if (tab === 'withdraw') document.title = 'Withdrawal Records | PLIX';
+      else document.title = 'All Income Records | PLIX';
 
       const res = await Gritzo.api('/api/profit?tab=' + encodeURIComponent(tab));
       const c = document.getElementById('recordsList');

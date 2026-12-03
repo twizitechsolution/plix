@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Complete Payment | Gritzo</title>
+  <title>Complete Payment | PLIX</title>
   <link rel="icon" href="/assets/img/logo.png" />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
@@ -319,7 +319,7 @@
         <div class="qr-info">
           <span class="sec-lbl">Scan QR Code</span>
           <span class="sec-sub">Scan using PhonePe, GPay, Paytm or any UPI app.</span>
-          <a id="saveQrBtn" class="btn-save" download="gritzo_upi_qr.png" href="#">
+          <a id="saveQrBtn" class="btn-save" download="plix_upi_qr.png" href="#">
             <i class="fa-solid fa-download"></i> Save QR Code
           </a>
         </div>
@@ -393,7 +393,7 @@
       document.getElementById('upiIdVal').textContent = res.upi_id;
       document.getElementById('remarkVal').textContent = 'GRZ' + res.order.id;
 
-      upiQuery = `pa=${encodeURIComponent(res.upi_id)}&pn=${encodeURIComponent(res.upi_name || 'Gritzo Pay')}&am=${res.order.amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent('GRZ' + res.order.id)}`;
+      upiQuery = `pa=${encodeURIComponent(res.upi_id)}&pn=${encodeURIComponent(res.upi_name || 'PLIX Pay')}&am=${res.order.amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent('GRZ' + res.order.id)}`;
 
       document.getElementById('btnPhonePe').href = 'phonepe://pay?' + upiQuery;
       document.getElementById('btnGPay').href = 'tez://upi/pay?' + upiQuery;

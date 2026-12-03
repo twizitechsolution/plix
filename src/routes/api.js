@@ -320,7 +320,7 @@ router.get('/pay/:orderId', requireUserApi, (req, res) => {
   if (!dep) return res.status(404).json({ ok: false, error: 'Deposit order not found.' });
 
   const upiId = getSetting('upi_id', '9234502187@mbkns');
-  const upiName = getSetting('upi_name', 'Gritzo Pay');
+  const upiName = getSetting('upi_name', 'PLIX Pay');
   const customQr = getSetting('upi_qr_image', '');
   const createdMs = new Date(dep.created_at.replace(' ', 'T') + 'Z').getTime();
   const expiresAtMs = createdMs + 10 * 60 * 1000;
@@ -343,7 +343,7 @@ router.get('/pay/qr/:orderId', requireUserApi, async (req, res) => {
   if (!dep) return res.status(404).send('Not found');
 
   const upiId = getSetting('upi_id', '9234502187@mbkns');
-  const upiName = getSetting('upi_name', 'Gritzo Pay');
+  const upiName = getSetting('upi_name', 'PLIX Pay');
   const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiName)}&am=${dep.amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent('GRZ' + dep.id)}`;
 
   try {

@@ -44,7 +44,7 @@ router.post('/login', (req, res) => {
     expiresAt
   );
 
-  res.cookie('gritzo_admin_session', token, {
+  res.cookie('plix_admin_session', token, {
     httpOnly: true,
     sameSite: 'lax',
     maxAge: 24 * 60 * 60 * 1000,
@@ -54,9 +54,9 @@ router.post('/login', (req, res) => {
 });
 
 router.post('/logout', (req, res) => {
-  const token = req.cookies?.gritzo_admin_session;
+  const token = req.cookies?.plix_admin_session;
   if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
-  res.clearCookie('gritzo_admin_session', { path: '/' });
+  res.clearCookie('plix_admin_session', { path: '/' });
   res.json({ ok: true, redirect: '/admin/login' });
 });
 
@@ -543,7 +543,7 @@ router.get('/reports/export', requireAdminApi, (req, res) => {
   }
   const csv = toCsv(rows);
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="gritzo_${type}_report.csv"`);
+  res.setHeader('Content-Disposition', `attachment; filename="plix_${type}_report.csv"`);
   res.send(csv);
 });
 

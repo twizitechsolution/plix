@@ -115,14 +115,14 @@
       navigator.clipboard?.writeText(txt).then(() => Gritzo.toast('Copied!')).catch(() => Gritzo.toast('Copied: ' + txt));
     }
     function shareWhatsApp() {
-      window.open(`https://wa.me/?text=${encodeURIComponent('Join Gritzo and earn daily income: ' + refUrl)}`, '_blank');
+      window.open(`https://wa.me/?text=${encodeURIComponent('Join PLIX and earn daily income: ' + refUrl)}`, '_blank');
     }
     function shareTelegram() {
-      window.open(`https://t.me/share/url?url=${encodeURIComponent(refUrl)}&text=${encodeURIComponent('Join Gritzo!')}`, '_blank');
+      window.open(`https://t.me/share/url?url=${encodeURIComponent(refUrl)}&text=${encodeURIComponent('Join PLIX!')}`, '_blank');
     }
     function shareMore() {
       if (navigator.share) {
-        navigator.share({ title: 'Join Gritzo', url: refUrl }).catch(() => {});
+        navigator.share({ title: 'Join PLIX', url: refUrl }).catch(() => {});
       } else {
         copyText(refUrl);
       }
