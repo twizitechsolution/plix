@@ -451,7 +451,6 @@
 
     function closeNotice() {
       document.getElementById('noticeModal').classList.remove('open');
-      sessionStorage.setItem('gritzo_notice_seen', '1');
     }
     function openSupportPopup() {
       document.getElementById('supportModal').classList.add('open');
@@ -572,9 +571,7 @@
         hasRecommended = !!plansRes.has_recommended;
         switchTab(activeTab);
       }
-      if (!sessionStorage.getItem('gritzo_notice_seen')) {
-        document.getElementById('noticeModal').classList.add('open');
-      }
+      document.getElementById('noticeModal').classList.add('open');
     })();
   </script>
 </body>
