@@ -477,8 +477,9 @@
       }
       const timerStr = getMidnightCountdown();
       container.innerHTML = filtered
-        .map(
-          (p) => `
+        .map((p) => {
+          const isRec = p.badge === 'Recommended' || /recommended/i.test(p.title);
+          return `
         <div class="plan-card">
           <div class="plan-limit-badge">${p.badge ? p.badge : 'Limit 0/1'}</div>
           <div class="plan-top">
@@ -491,18 +492,22 @@
               <div class="plan-stat-row"><span>Total:</span><strong>${Gritzo.formatINR(p.total_income)}</strong></div>
             </div>
           </div>
-          <div class="plan-bottom-bar">
-            <div class="close-in-wrap">
-              <span class="close-dot"></span>
-              <span>Close in:</span>
-              <span class="close-timer">${timerStr}</span>
-            </div>
+          <div class="plan-bottom-bar" style="${isRec ? '' : 'justify-content:flex-end;'}">
+            ${
+              isRec
+                ? `<div class="close-in-wrap">
+                    <span class="close-dot"></span>
+                    <span>Close in:</span>
+                    <span class="close-timer">${timerStr}</span>
+                  </div>`
+                : ''
+            }
             <button type="button" class="buy-btn" onclick="openBuyModal(${p.id})">
               <i class="fa-solid fa-cart-shopping"></i> Buy now
             </button>
           </div>
-        </div>`
-        )
+        </div>`;
+        })
         .join('');
     }
 
