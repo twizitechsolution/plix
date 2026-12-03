@@ -58,15 +58,9 @@
     Gritzo.renderBottomNav('mine');
     const urlTab = new URLSearchParams(window.location.search).get('tab') || 'all';
 
-    async function switchTab(tab) {
-      document.querySelectorAll('.seg-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-      if (tab === 'recharge') document.title = 'Recharge Records | PLIX';
-      else if (tab === 'withdraw') document.title = 'Withdrawal Records | PLIX';
-      else document.title = 'All Income Records | PLIX';
-
-      const res = await Gritzo.api('/api/profit?tab=' + encodeURIComponent(tab));
+    function renderRecords(tab, records) {
       const c = document.getElementById('recordsList');
-      if (!res.ok || !res.records || res.records.length === 0) {
+      if (!records || records.length === 0) {
         const msg =
           tab === 'recharge'
             ? 'No recharge records found'
@@ -77,7 +71,7 @@
         return;
       }
 
-      c.innerHTML = res.records
+      c.innerHTML = records
         .map(
           (r) => `
         <div class="rec-row">
@@ -91,6 +85,23 @@
         </div>`
         )
         .join('');
+    }
+
+    async function switchTab(tab) {
+      document.querySelectorAll('.seg-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+      if (tab === 'recharge') document.title = 'Recharge Records | PLIX';
+      else if (tab === 'withdraw') document.title = 'Withdrawal Records | PLIX';
+      else document.title = 'All Income Records | PLIX';
+
+      if (window.__PAGE_DATA__ && window.__PAGE_DATA__.tab === tab) {
+        const pd = window.__PAGE_DATA__;
+        window.__PAGE_DATA__ = null;
+        renderRecords(tab, pd.records);
+        return;
+      }
+
+      const res = await Gritzo.api('/api/profit?tab=' + encodeURIComponent(tab));
+      renderRecords(tab, res.ok ? res.records : []);
     }
 
     switchTab(['all', 'recharge', 'withdraw'].includes(urlTab) ? urlTab : 'all');

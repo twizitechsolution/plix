@@ -3,6 +3,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { db, getAllSettings } = require('../db');
 const { getSessionUser, requireUserPage, getSessionAdmin, requireAdminPage } = require('../middleware');
+const { getTeamData, getMissionStatus } = require('../services/finance');
 
 const router = express.Router();
 const VIEWS_DIR = path.join(__dirname, '..', '..', 'views');
@@ -73,13 +74,14 @@ function buildMePayload(user) {
   };
 }
 
-function sendView(res, filename, req = null) {
+function sendView(res, filename, req = null, pageData = null) {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   const filePath = path.join(VIEWS_DIR, filename);
   if (req && req.user) {
     let html = fs.readFileSync(filePath, 'utf8');
     const payload = JSON.stringify(buildMePayload(req.user)).replace(/</g, '\\u003c');
-    html = html.replace('</head>', `<script>window.__USER_ME__=${payload};</script></head>`);
+    const extra = pageData !== null ? `window.__PAGE_DATA__=${JSON.stringify(pageData).replace(/</g, '\\u003c')};` : '';
+    html = html.replace('</head>', `<script>window.__USER_ME__=${payload};${extra}</script></head>`);
     return res.type('html').send(html);
   }
   res.sendFile(filePath);
@@ -104,18 +106,96 @@ router.get('/h5/pages/reset/register', (req, res) => {
 });
 
 // Protected App pages
-router.get('/app/home', requireUserPage, (req, res) => sendView(res, 'home.html', req));
+router.get('/app/home', requireUserPage, (req, res) => {
+  const plans = db
+    .prepare("SELECT * FROM plans WHERE status = 'active' ORDER BY is_vip ASC, sort_order ASC, id ASC")
+    .all();
+  const hasRecommended =
+    db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM user_plans up
+         JOIN plans p ON p.id = up.plan_id
+         WHERE up.user_id = ? AND (p.badge = 'Recommended' OR p.title LIKE '%Recommended%')`
+      )
+      .get(req.user.id).cnt > 0;
+  sendView(res, 'home.html', req, { plans, has_recommended: hasRecommended });
+});
 router.get('/app/recharge', requireUserPage, (req, res) => sendView(res, 'recharge.html', req));
 router.get('/app/pay', requireUserPage, (req, res) => sendView(res, 'pay.html', req));
 router.get('/app/withdrawal', requireUserPage, (req, res) => sendView(res, 'withdrawal.html', req));
 router.get('/app/add', requireUserPage, (req, res) => sendView(res, 'add.html', req));
 router.get('/app/check', requireUserPage, (req, res) => sendView(res, 'check.html', req));
-router.get('/app/tass', requireUserPage, (req, res) => sendView(res, 'tass.html', req));
+router.get('/app/tass', requireUserPage, (req, res) => {
+  sendView(res, 'tass.html', req, getMissionStatus(req.user.id));
+});
 router.get('/app/invite', requireUserPage, (req, res) => sendView(res, 'invite.html', req));
-router.get('/app/team', requireUserPage, (req, res) => sendView(res, 'team.html', req));
+router.get('/app/team', requireUserPage, (req, res) => {
+  const data = getTeamData(req.user.id);
+  sendView(res, 'team.html', req, {
+    commission: data.commission,
+    team_recharge: data.team_recharge,
+    total_members: data.total_members,
+    members: data.members.map((m) => ({
+      id: m.id,
+      name: m.name,
+      masked_phone: maskPhone(m.phone),
+      level: m.level,
+      vip_level: m.vip_level,
+      total_recharge: m.total_recharge,
+      created_at: m.created_at,
+    })),
+  });
+});
 router.get('/app/mine', requireUserPage, (req, res) => sendView(res, 'mine.html', req));
-router.get('/app/purchase', requireUserPage, (req, res) => sendView(res, 'purchase.html', req));
-router.get('/app/profit', requireUserPage, (req, res) => sendView(res, 'profit.html', req));
+router.get('/app/purchase', requireUserPage, (req, res) => {
+  const rows = db.prepare('SELECT * FROM user_plans WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
+  const active = rows.filter((r) => r.status === 'active');
+  sendView(res, 'purchase.html', req, {
+    stats: {
+      total_plans: rows.length,
+      active_plans: active.length,
+      invested: rows.reduce((s, r) => s + r.amount, 0),
+      daily_income: active.reduce((s, r) => s + r.daily_income, 0),
+    },
+    plans: rows,
+  });
+});
+router.get('/app/profit', requireUserPage, (req, res) => {
+  const tab = String(req.query.tab || 'all').toLowerCase();
+  let rows;
+  if (tab === 'recharge') {
+    rows = db
+      .prepare('SELECT id, amount, gateway, status, created_at FROM deposits WHERE user_id = ? ORDER BY id DESC')
+      .all(req.user.id)
+      .map((d) => ({
+        id: d.id,
+        type: 'recharge',
+        direction: 'credit',
+        amount: d.amount,
+        status: d.status,
+        description: `Recharge via ${d.gateway.toUpperCase()} (${d.status})`,
+        created_at: d.created_at,
+      }));
+  } else if (tab === 'withdraw') {
+    rows = db
+      .prepare('SELECT id, amount, net_amount, status, created_at FROM withdrawals WHERE user_id = ? ORDER BY id DESC')
+      .all(req.user.id)
+      .map((w) => ({
+        id: w.id,
+        type: 'withdraw',
+        direction: 'debit',
+        amount: w.amount,
+        status: w.status,
+        description: `Withdrawal ₹${w.net_amount.toFixed(2)} (${w.status})`,
+        created_at: w.created_at,
+      }));
+  } else {
+    rows = db
+      .prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 100')
+      .all(req.user.id);
+  }
+  sendView(res, 'profit.html', req, { tab, records: rows });
+});
 router.get('/app/about', requireUserPage, (req, res) => sendView(res, 'about.html', req));
 
 router.get('/app/logout', (req, res) => {

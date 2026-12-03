@@ -172,9 +172,8 @@
   <script>
     Gritzo.renderBottomNav('mine');
 
-    (async () => {
-      const res = await Gritzo.api('/api/me');
-      if (!res.ok) return;
+    function applyMineData(res) {
+      if (!res || !res.user) return;
       const u = res.user;
       document.getElementById('userIdText').textContent = `Member ID #${u.id}`;
       document.getElementById('userPhoneText').textContent = u.masked_phone;
@@ -182,7 +181,14 @@
       document.getElementById('balVal').textContent = Gritzo.formatINR(u.balance);
       document.getElementById('withdrawVal').textContent = Gritzo.formatINR(u.total_withdraw);
       document.getElementById('rechargeVal').textContent = Gritzo.formatINR(u.total_recharge);
-    })();
+    }
+
+    if (window.__USER_ME__) {
+      applyMineData(window.__USER_ME__);
+      window.__USER_ME__ = null;
+    } else {
+      Gritzo.api('/api/me').then((res) => { if (res.ok) applyMineData(res); });
+    }
   </script>
 </body>
 </html>

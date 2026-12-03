@@ -67,9 +67,8 @@
   <script>
     Gritzo.renderBottomNav('team');
 
-    (async () => {
-      const res = await Gritzo.api('/api/team');
-      if (!res.ok) return;
+    function applyTeamData(res) {
+      if (!res) return;
       document.getElementById('commVal').textContent = Gritzo.formatINR(res.commission);
       document.getElementById('teamRechVal').textContent = Gritzo.formatINR(res.team_recharge);
       document.getElementById('totalMembersVal').textContent = res.total_members;
@@ -99,7 +98,14 @@
         </div>`
         )
         .join('')}</div>`;
-    })();
+    }
+
+    if (window.__PAGE_DATA__) {
+      applyTeamData(window.__PAGE_DATA__);
+      window.__PAGE_DATA__ = null;
+    } else {
+      Gritzo.api('/api/team').then((res) => { if (res.ok) applyTeamData(res); });
+    }
   </script>
 </body>
 </html>

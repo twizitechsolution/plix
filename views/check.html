@@ -167,12 +167,16 @@
       document.getElementById('infoPopup').classList.toggle('open');
     }
 
-    (async () => {
-      const me = await Gritzo.api('/api/me');
-      if (me.ok && me.settings?.telegram_channel) {
-        document.getElementById('tgChannelLink').href = me.settings.telegram_channel;
-      }
-    })();
+    if (window.__USER_ME__ && window.__USER_ME__.settings?.telegram_channel) {
+      document.getElementById('tgChannelLink').href = window.__USER_ME__.settings.telegram_channel;
+      window.__USER_ME__ = null;
+    } else {
+      Gritzo.api('/api/me').then((me) => {
+        if (me.ok && me.settings?.telegram_channel) {
+          document.getElementById('tgChannelLink').href = me.settings.telegram_channel;
+        }
+      });
+    }
 
     document.getElementById('checkinForm').addEventListener('submit', async (e) => {
       e.preventDefault();

@@ -147,9 +147,8 @@
     updateCountdown();
     setInterval(updateCountdown, 1000);
 
-    async function loadMissions() {
-      const res = await Gritzo.api('/api/missions');
-      if (!res.ok) return;
+    function applyMissionsData(res) {
+      if (!res) return;
       document.getElementById('activeCount').textContent = res.active_today;
       document.getElementById('progressFill').style.width = res.progress_pct + '%';
       document.getElementById('statHint').textContent =
@@ -189,6 +188,11 @@
         .join('');
     }
 
+    async function loadMissions() {
+      const res = await Gritzo.api('/api/missions');
+      if (res.ok) applyMissionsData(res);
+    }
+
     async function claimTier(target) {
       const res = await Gritzo.api('/api/missions/claim', {
         method: 'POST',
@@ -198,7 +202,12 @@
       if (res.ok) loadMissions();
     }
 
-    loadMissions();
+    if (window.__PAGE_DATA__) {
+      applyMissionsData(window.__PAGE_DATA__);
+      window.__PAGE_DATA__ = null;
+    } else {
+      loadMissions();
+    }
   </script>
 </body>
 </html>

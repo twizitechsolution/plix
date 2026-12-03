@@ -551,28 +551,41 @@
       }
     });
 
-    (async () => {
-      const [meRes, plansRes] = await Promise.all([Gritzo.api('/api/me'), Gritzo.api('/api/plans')]);
-      if (meRes.ok) {
-        document.getElementById('topWalletBal').textContent = Gritzo.formatINR(meRes.user.balance);
-        if (meRes.settings) {
-          const tgCh = meRes.settings.telegram_channel || 'https://t.me/+PFpsBOui5eg2ZTQ0';
-          const tgSup = meRes.settings.telegram_support || 'https://t.me/gritzo000_milk';
-          document.getElementById('noticeTgBtn').onclick = () => window.open(tgCh, '_blank');
-          document.getElementById('supTgChannel').href = tgCh;
-          document.getElementById('supTgSupport').href = tgSup;
-          if (meRes.settings.announcement_text) {
-            document.getElementById('noticeText').textContent = meRes.settings.announcement_text;
-          }
+    function applyHomeMe(meRes) {
+      if (!meRes || !meRes.user) return;
+      document.getElementById('topWalletBal').textContent = Gritzo.formatINR(meRes.user.balance);
+      if (meRes.settings) {
+        const tgCh = meRes.settings.telegram_channel || 'https://t.me/+PFpsBOui5eg2ZTQ0';
+        const tgSup = meRes.settings.telegram_support || 'https://t.me/gritzo000_milk';
+        document.getElementById('noticeTgBtn').onclick = () => window.open(tgCh, '_blank');
+        document.getElementById('supTgChannel').href = tgCh;
+        document.getElementById('supTgSupport').href = tgSup;
+        if (meRes.settings.announcement_text) {
+          document.getElementById('noticeText').textContent = meRes.settings.announcement_text;
         }
       }
-      if (plansRes.ok) {
-        allPlans = plansRes.plans || [];
-        hasRecommended = !!plansRes.has_recommended;
-        switchTab(activeTab);
-      }
+    }
+
+    function applyHomePlans(plansRes) {
+      if (!plansRes) return;
+      allPlans = plansRes.plans || [];
+      hasRecommended = !!plansRes.has_recommended;
+      switchTab(activeTab);
+    }
+
+    if (window.__USER_ME__ && window.__PAGE_DATA__) {
+      applyHomeMe(window.__USER_ME__);
+      applyHomePlans(window.__PAGE_DATA__);
+      window.__USER_ME__ = null;
+      window.__PAGE_DATA__ = null;
       document.getElementById('noticeModal').classList.add('open');
-    })();
+    } else {
+      Promise.all([Gritzo.api('/api/me'), Gritzo.api('/api/plans')]).then(([meRes, plansRes]) => {
+        if (meRes.ok) applyHomeMe(meRes);
+        if (plansRes.ok) applyHomePlans(plansRes);
+        document.getElementById('noticeModal').classList.add('open');
+      });
+    }
   </script>
 </body>
 </html>

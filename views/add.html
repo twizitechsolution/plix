@@ -156,12 +156,11 @@
       closeTerms();
     }
 
-    (async () => {
-      const res = await Gritzo.api('/api/bank');
-      if (res.ok && res.bank) {
-        document.getElementById('realname').value = res.bank.realname;
-        document.getElementById('bank_account').value = res.bank.bank_account;
-        document.getElementById('ifsc').value = res.bank.ifsc;
+    function applyBankData(bank) {
+      if (bank) {
+        document.getElementById('realname').value = bank.realname;
+        document.getElementById('bank_account').value = bank.bank_account;
+        document.getElementById('ifsc').value = bank.ifsc;
         document.getElementById('termsCheckbox').checked = true;
         const badge = document.getElementById('bankStatusBadge');
         badge.classList.add('ok');
@@ -170,7 +169,14 @@
       } else {
         Gritzo.toast('Please add your bank details for withdrawals');
       }
-    })();
+    }
+
+    if (window.__USER_ME__) {
+      applyBankData(window.__USER_ME__.bank);
+      window.__USER_ME__ = null;
+    } else {
+      Gritzo.api('/api/bank').then((res) => { if (res.ok) applyBankData(res.bank); });
+    }
 
     document.getElementById('bankForm').addEventListener('submit', async (e) => {
       e.preventDefault();

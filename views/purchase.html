@@ -77,9 +77,8 @@
   <script>
     Gritzo.renderBottomNav('mine');
 
-    (async () => {
-      const res = await Gritzo.api('/api/purchase');
-      if (!res.ok) return;
+    function applyPurchaseData(res) {
+      if (!res || !res.stats) return;
       document.getElementById('totalPlans').textContent = res.stats.total_plans;
       document.getElementById('activePlans').textContent = res.stats.active_plans;
       document.getElementById('investedAmt').textContent = Gritzo.formatINR(res.stats.invested);
@@ -113,7 +112,14 @@
         </div>`
         )
         .join('');
-    })();
+    }
+
+    if (window.__PAGE_DATA__) {
+      applyPurchaseData(window.__PAGE_DATA__);
+      window.__PAGE_DATA__ = null;
+    } else {
+      Gritzo.api('/api/purchase').then((res) => { if (res.ok) applyPurchaseData(res); });
+    }
   </script>
 </body>
 </html>

@@ -128,9 +128,8 @@
       }
     }
 
-    (async () => {
-      const res = await Gritzo.api('/api/me');
-      if (!res.ok) return;
+    function applyInviteData(res) {
+      if (!res || !res.user) return;
       const code = res.user.referral_code;
       refUrl = `${window.location.origin}/h5/pages/reset/register?id=${code}`;
       document.getElementById('inviteCode').textContent = code;
@@ -142,7 +141,14 @@
         document.getElementById('ruleSummary').textContent =
           `You earn ${res.settings.comm_l1_pct}% from Level 1, ${res.settings.comm_l2_pct}% from Level 2, and ${res.settings.comm_l3_pct}% from Level 3 referrals.`;
       }
-    })();
+    }
+
+    if (window.__USER_ME__) {
+      applyInviteData(window.__USER_ME__);
+      window.__USER_ME__ = null;
+    } else {
+      Gritzo.api('/api/me').then((res) => { if (res.ok) applyInviteData(res); });
+    }
   </script>
 </body>
 </html>
