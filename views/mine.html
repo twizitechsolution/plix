@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Account | PLIX</title>
+  <link rel="icon" href="/assets/img/logo_a.png" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" href="/assets/css/common.css" />
+  <style>
+    .wallet-hero {
+      background: linear-gradient(135deg, #4A071E 0%, #781236 55%, #9E1946 100%);
+      color: #fff;
+      padding: 18px 16px 22px;
+      border-radius: 0 0 26px 26px;
+      box-shadow: 0 10px 26px rgba(92, 10, 40, 0.28);
+    }
+    .profile-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+    .profile-left { display: flex; align-items: center; gap: 12px; }
+    .avatar {
+      width: 52px; height: 52px; border-radius: 16px;
+      background: #fff url('/assets/img/logo_a.png') center/cover no-repeat;
+      border: 2px solid rgba(255,255,255,0.4); flex-shrink: 0;
+    }
+    .user-id { font-size: 12px; color: #cbd5e1; }
+    .user-phone { font-size: 16.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .vip-pill {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #fff;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .wallet-card {
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 16px;
+      padding: 14px;
+    }
+    .bal-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .bal-lbl { font-size: 11.5px; color: #cbd5e1; }
+    .bal-big { font-size: 26px; font-weight: 800; color: #fff; }
+    .bal-actions { display: flex; gap: 8px; }
+    .bal-btn {
+      padding: 7px 14px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      text-decoration: none; color: #fff;
+    }
+    .bal-btn.dep { background: linear-gradient(135deg, #BE185D, #E11D48); }
+    .bal-btn.wd { background: rgba(255,255,255,0.18); }
+
+    .wallet-subgrid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+      border-top: 1px solid rgba(255,255,255,0.12); padding-top: 10px;
+    }
+    .w-sub-lbl { font-size: 11px; color: #cbd5e1; }
+    .w-sub-val { font-size: 14.5px; font-weight: 700; color: #fff; margin-top: 2px; }
+
+    .menu-list {
+      margin: 16px 14px;
+      background: #fff;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+    .menu-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 16px; border-bottom: 1px solid #f1f5f9;
+      text-decoration: none; color: #0f172a; cursor: pointer;
+    }
+    .menu-row:last-child { border-bottom: 0; }
+    .menu-left { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 600; }
+    .m-icon {
+      width: 38px; height: 38px; border-radius: 11px;
+      display: flex; align-items: center; justify-content: center;
+      background: #FFF1F2; border: 1px solid #FECDD3;
+    }
+    .m-icon img { width: 21px; height: 21px; object-fit: contain; display: block; }
+    .mi-out { background: #FEF2F2; border-color: #FECACA; }
+    .menu-arrow { color: #94a3b8; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div class="top-header">
+      <a class="back-btn" href="/app/home"><i class="fa-solid fa-chevron-left"></i></a>
+      <span>Account</span>
+    </div>
+
+    <div class="wallet-hero">
+      <div class="profile-row">
+        <div class="profile-left">
+          <div class="avatar"></div>
+          <div>
+            <div class="user-id" id="userIdText">ID: ---</div>
+            <div class="user-phone" id="userPhoneText">---</div>
+          </div>
+        </div>
+        <span class="vip-pill" id="vipPill">VIP0</span>
+      </div>
+
+      <div class="wallet-card">
+        <div class="bal-top">
+          <div>
+            <div class="bal-lbl">Available Balance</div>
+            <div class="bal-big" id="balVal">₹0.00</div>
+          </div>
+          <div class="bal-actions">
+            <a href="/app/recharge" class="bal-btn dep">Deposit</a>
+            <a href="/app/withdrawal" class="bal-btn wd">Withdraw</a>
+          </div>
+        </div>
+        <div class="wallet-subgrid">
+          <div>
+            <div class="w-sub-lbl">Total Withdraw</div>
+            <div class="w-sub-val" id="withdrawVal">₹0.00</div>
+          </div>
+          <div>
+            <div class="w-sub-lbl">Total Recharge</div>
+            <div class="w-sub-val" id="rechargeVal">₹0.00</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="menu-list">
+      <a class="menu-row" href="/app/add">
+        <div class="menu-left">
+          <div class="m-icon"><img src="/assets/icons/mine-bank.png" alt="Bank Settings" /></div>
+          <span>Bank Settings</span>
+        </div>
+        <i class="fa-solid fa-chevron-right menu-arrow"></i>
+      </a>
+      <a class="menu-row" href="/app/purchase">
+        <div class="menu-left">
+          <div class="m-icon"><img src="/assets/icons/mine-invest.png" alt="My Investments" /></div>
+          <span>My Investments</span>
+        </div>
+        <i class="fa-solid fa-chevron-right menu-arrow"></i>
+      </a>
+      <a class="menu-row" href="/app/profit">
+        <div class="menu-left">
+          <div class="m-icon"><img src="/assets/icons/mine-records.png" alt="Account Records" /></div>
+          <span>Account Records</span>
+        </div>
+        <i class="fa-solid fa-chevron-right menu-arrow"></i>
+      </a>
+      <a class="menu-row" href="/app/about">
+        <div class="menu-left">
+          <div class="m-icon"><img src="/assets/icons/mine-company.png" alt="Company Profile" /></div>
+          <span>Company Profile</span>
+        </div>
+        <i class="fa-solid fa-chevron-right menu-arrow"></i>
+      </a>
+      <a class="menu-row" href="/app/logout">
+        <div class="menu-left" style="color:#dc2626;">
+          <div class="m-icon mi-out"><img src="/assets/icons/mine-logout.png" alt="Sign Out" /></div>
+          <span>Sign Out</span>
+        </div>
+        <i class="fa-solid fa-chevron-right menu-arrow"></i>
+      </a>
+    </div>
+
+    <div class="bottom-nav" id="bottomNav"></div>
+  </div>
+
+  <div id="gToast"></div>
+  <script src="/js/app.js"></script>
+  <script>
+    Gritzo.renderBottomNav('mine');
+
+    (async () => {
+      const res = await Gritzo.api('/api/me');
+      if (!res.ok) return;
+      const u = res.user;
+      document.getElementById('userIdText').textContent = `Member ID #${u.id}`;
+      document.getElementById('userPhoneText').textContent = u.masked_phone;
+      document.getElementById('vipPill').textContent = u.vip_level;
+      document.getElementById('balVal').textContent = Gritzo.formatINR(u.balance);
+      document.getElementById('withdrawVal').textContent = Gritzo.formatINR(u.total_withdraw);
+      document.getElementById('rechargeVal').textContent = Gritzo.formatINR(u.total_recharge);
+    })();
+  </script>
+</body>
+</html>

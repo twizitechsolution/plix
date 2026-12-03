@@ -1,0 +1,544 @@
+const express = require('express');
+const path = require('node:path');
+const fs = require('node:fs');
+const multer = require('multer');
+const { db, getAllSettings } = require('../db');
+const { hashPassword, verifyPassword, generateToken } = require('../auth');
+const { requireAdminApi } = require('../middleware');
+const { recordTransaction, creditDueDailyIncome } = require('../services/finance');
+
+const router = express.Router();
+
+const uploadDir = path.join(__dirname, '..', '..', 'public', 'img');
+fs.mkdirSync(uploadDir, { recursive: true });
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, uploadDir),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname) || '.jpg';
+      cb(null, `${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`);
+    },
+  }),
+  limits: { fileSize: 5 * 1024 * 1024 },
+});
+
+// Admin Login
+router.post('/login', (req, res) => {
+  const { username, password } = req.body || {};
+  if (!username || !password) {
+    return res.status(400).json({ ok: false, error: 'Username and password are required.' });
+  }
+  const admin = db.prepare('SELECT * FROM admins WHERE username = ?').get(String(username).trim());
+  if (!admin || !verifyPassword(password, admin.password_hash)) {
+    return res.status(401).json({ ok: false, error: 'Invalid admin credentials.' });
+  }
+
+  const token = generateToken();
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 19)
+    .replace('T', ' ');
+  db.prepare("INSERT INTO sessions (token, principal_id, role, expires_at) VALUES (?, ?, 'admin', ?)").run(
+    token,
+    admin.id,
+    expiresAt
+  );
+
+  res.cookie('gritzo_admin_session', token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    maxAge: 24 * 60 * 60 * 1000,
+    path: '/',
+  });
+  res.json({ ok: true, redirect: '/admin' });
+});
+
+router.post('/logout', (req, res) => {
+  const token = req.cookies?.gritzo_admin_session;
+  if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+  res.clearCookie('gritzo_admin_session', { path: '/' });
+  res.json({ ok: true, redirect: '/admin/login' });
+});
+
+router.get('/me', requireAdminApi, (req, res) => {
+  res.json({ ok: true, admin: req.admin });
+});
+
+// Dashboard Stats
+router.get('/stats', requireAdminApi, (_req, res) => {
+  const totalUsers = db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt;
+  const activeUsers = db.prepare("SELECT COUNT(*) AS cnt FROM users WHERE status = 'active'").get().cnt;
+  const totalBalance = db.prepare('SELECT COALESCE(SUM(balance), 0) AS s FROM users').get().s;
+
+  const approvedDeposits = db
+    .prepare("SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM deposits WHERE status = 'approved'")
+    .get();
+  const pendingDeposits = db
+    .prepare("SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM deposits WHERE status = 'pending'")
+    .get();
+
+  const approvedWithdrawals = db
+    .prepare("SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM withdrawals WHERE status = 'approved'")
+    .get();
+  const pendingWithdrawals = db
+    .prepare("SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM withdrawals WHERE status = 'pending'")
+    .get();
+
+  const activeInvestments = db
+    .prepare("SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM user_plans WHERE status = 'active'")
+    .get();
+
+  res.json({
+    ok: true,
+    stats: {
+      total_users: totalUsers,
+      active_users: activeUsers,
+      total_balance: totalBalance,
+      approved_deposits_amount: approvedDeposits.s,
+      approved_deposits_count: approvedDeposits.cnt,
+      pending_deposits_amount: pendingDeposits.s,
+      pending_deposits_count: pendingDeposits.cnt,
+      approved_withdrawals_amount: approvedWithdrawals.s,
+      approved_withdrawals_count: approvedWithdrawals.cnt,
+      pending_withdrawals_amount: pendingWithdrawals.s,
+      pending_withdrawals_count: pendingWithdrawals.cnt,
+      active_investments_amount: activeInvestments.s,
+      active_investments_count: activeInvestments.cnt,
+    },
+  });
+});
+
+// Users
+router.get('/users', requireAdminApi, (req, res) => {
+  const q = String(req.query.q || '').trim();
+  let users;
+  if (q) {
+    const like = `%${q}%`;
+    users = db
+      .prepare(
+        `SELECT id, name, phone, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
+         FROM users WHERE phone LIKE ? OR name LIKE ? OR CAST(id AS TEXT) = ? OR referral_code LIKE ?
+         ORDER BY id DESC LIMIT 200`
+      )
+      .all(like, like, q, like);
+  } else {
+    users = db
+      .prepare(
+        `SELECT id, name, phone, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
+         FROM users ORDER BY id DESC LIMIT 200`
+      )
+      .all();
+  }
+  res.json({ ok: true, users });
+});
+
+router.patch('/users/:id', requireAdminApi, (req, res) => {
+  const userId = parseInt(req.params.id, 10);
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  if (!user) return res.status(404).json({ ok: false, error: 'User not found.' });
+
+  const { status, vip_level, name, balance_delta, balance_reason } = req.body || {};
+  if (status && ['active', 'banned'].includes(status)) {
+    db.prepare('UPDATE users SET status = ? WHERE id = ?').run(status, userId);
+  }
+  if (vip_level) {
+    db.prepare('UPDATE users SET vip_level = ? WHERE id = ?').run(String(vip_level).trim(), userId);
+  }
+  if (name) {
+    db.prepare('UPDATE users SET name = ? WHERE id = ?').run(String(name).trim(), userId);
+  }
+  if (balance_delta !== undefined && balance_delta !== null && balance_delta !== '') {
+    const delta = parseFloat(balance_delta);
+    if (!Number.isNaN(delta) && delta !== 0) {
+      db.prepare('UPDATE users SET balance = MAX(0, balance + ?) WHERE id = ?').run(delta, userId);
+      recordTransaction(
+        userId,
+        'admin_adjust',
+        'all',
+        Math.abs(delta),
+        delta >= 0 ? 'credit' : 'debit',
+        balance_reason || `Admin balance adjustment (${delta >= 0 ? '+' : ''}₹${delta})`
+      );
+    }
+  }
+  const updated = db
+    .prepare(
+      'SELECT id, name, phone, referral_code, vip_level, balance, total_recharge, total_withdraw, status, created_at FROM users WHERE id = ?'
+    )
+    .get(userId);
+  res.json({ ok: true, user: updated });
+});
+
+router.post('/users/:id/reset-password', requireAdminApi, (req, res) => {
+  const userId = parseInt(req.params.id, 10);
+  const newPass = String(req.body?.new_password || '').trim();
+  if (newPass.length < 4) {
+    return res.status(400).json({ ok: false, error: 'Password must be at least 4 characters.' });
+  }
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPass), userId);
+  res.json({ ok: true, message: 'Password updated.' });
+});
+
+// Plans
+router.get('/plans', requireAdminApi, (_req, res) => {
+  const plans = db.prepare('SELECT * FROM plans ORDER BY is_vip ASC, sort_order ASC, id ASC').all();
+  res.json({ ok: true, plans });
+});
+
+router.post('/plans', requireAdminApi, upload.single('image'), (req, res) => {
+  const { title, price, daily_income, cycle_days, total_income, is_vip, badge, sort_order, image_url } = req.body || {};
+  if (!title || !price || !daily_income || !cycle_days) {
+    return res.status(400).json({ ok: false, error: 'Title, price, daily income, and cycle days are required.' });
+  }
+  const p = parseFloat(price);
+  const d = parseFloat(daily_income);
+  const c = parseInt(cycle_days, 10);
+  const t = total_income ? parseFloat(total_income) : d * c;
+  const img = req.file ? `/img/${req.file.filename}` : image_url || '/img/1792580372_IMG_5414.jpeg';
+
+  const info = db
+    .prepare(
+      `INSERT INTO plans (title, price, daily_income, cycle_days, total_income, is_vip, image_url, badge, status, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`
+    )
+    .run(
+      String(title).trim(),
+      p,
+      d,
+      c,
+      t,
+      is_vip === 'yes' ? 'yes' : 'no',
+      img,
+      String(badge || '').trim(),
+      parseInt(sort_order || '10', 10)
+    );
+  const created = db.prepare('SELECT * FROM plans WHERE id = ?').get(info.lastInsertRowid);
+  res.json({ ok: true, plan: created });
+});
+
+router.put('/plans/:id', requireAdminApi, upload.single('image'), (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const existing = db.prepare('SELECT * FROM plans WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ ok: false, error: 'Plan not found.' });
+
+  const b = req.body || {};
+  const title = b.title !== undefined ? String(b.title).trim() : existing.title;
+  const price = b.price !== undefined ? parseFloat(b.price) : existing.price;
+  const daily_income = b.daily_income !== undefined ? parseFloat(b.daily_income) : existing.daily_income;
+  const cycle_days = b.cycle_days !== undefined ? parseInt(b.cycle_days, 10) : existing.cycle_days;
+  const total_income = b.total_income !== undefined ? parseFloat(b.total_income) : existing.total_income;
+  const is_vip = b.is_vip !== undefined ? (b.is_vip === 'yes' ? 'yes' : 'no') : existing.is_vip;
+  const status = b.status !== undefined && ['active', 'inactive'].includes(b.status) ? b.status : existing.status;
+  const badge = b.badge !== undefined ? String(b.badge).trim() : existing.badge;
+  const sort_order = b.sort_order !== undefined ? parseInt(b.sort_order, 10) : existing.sort_order;
+  let image_url = existing.image_url;
+  if (req.file) {
+    image_url = `/img/${req.file.filename}`;
+  } else if (b.remove_image === '1' || b.remove_image === true) {
+    image_url = '/assets/img/logo_a.png';
+  } else if (b.image_url) {
+    image_url = b.image_url;
+  }
+
+  db.prepare(
+    `UPDATE plans
+     SET title = ?, price = ?, daily_income = ?, cycle_days = ?, total_income = ?, is_vip = ?, image_url = ?, badge = ?, status = ?, sort_order = ?
+     WHERE id = ?`
+  ).run(title, price, daily_income, cycle_days, total_income, is_vip, image_url, badge, status, sort_order, id);
+
+  res.json({ ok: true, plan: db.prepare('SELECT * FROM plans WHERE id = ?').get(id) });
+});
+
+router.delete('/plans/:id', requireAdminApi, (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const hasPurchases = db.prepare('SELECT COUNT(*) AS cnt FROM user_plans WHERE plan_id = ?').get(id).cnt;
+  if (hasPurchases > 0) {
+    db.prepare("UPDATE plans SET status = 'inactive' WHERE id = ?").run(id);
+    return res.json({ ok: true, message: 'Plan has existing purchases; marked inactive.' });
+  }
+  db.prepare('DELETE FROM plans WHERE id = ?').run(id);
+  res.json({ ok: true, message: 'Plan deleted.' });
+});
+
+// Deposits
+router.get('/deposits', requireAdminApi, (req, res) => {
+  const status = String(req.query.status || 'all');
+  const where = status !== 'all' ? 'WHERE d.status = ?' : '';
+  const sql = `
+    SELECT d.*, u.name AS user_name, u.phone AS user_phone
+    FROM deposits d
+    JOIN users u ON u.id = d.user_id
+    ${where}
+    ORDER BY d.id DESC LIMIT 300
+  `;
+  const rows = status !== 'all' ? db.prepare(sql).all(status) : db.prepare(sql).all();
+  res.json({ ok: true, deposits: rows });
+});
+
+router.post('/deposits/:id/approve', requireAdminApi, (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const dep = db.prepare('SELECT * FROM deposits WHERE id = ?').get(id);
+  if (!dep) return res.status(404).json({ ok: false, error: 'Deposit not found.' });
+  if (dep.status !== 'pending') {
+    return res.status(400).json({ ok: false, error: `Deposit already ${dep.status}.` });
+  }
+
+  const note = String(req.body?.note || 'Approved by admin').trim();
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      "UPDATE deposits SET status = 'approved', admin_note = ?, processed_at = CURRENT_TIMESTAMP WHERE id = ?"
+    ).run(note, id);
+    db.prepare('UPDATE users SET balance = balance + ?, total_recharge = total_recharge + ? WHERE id = ?').run(
+      dep.amount,
+      dep.amount,
+      dep.user_id
+    );
+    recordTransaction(dep.user_id, 'recharge', 'recharge', dep.amount, 'credit', `Recharge Approved (#${id})`);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    return res.status(500).json({ ok: false, error: 'Failed to approve deposit.' });
+  }
+  res.json({ ok: true, message: `Deposit #${id} approved and ₹${dep.amount} credited.` });
+});
+
+router.post('/deposits/:id/reject', requireAdminApi, (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const dep = db.prepare('SELECT * FROM deposits WHERE id = ?').get(id);
+  if (!dep) return res.status(404).json({ ok: false, error: 'Deposit not found.' });
+  if (dep.status !== 'pending') {
+    return res.status(400).json({ ok: false, error: `Deposit already ${dep.status}.` });
+  }
+  const note = String(req.body?.note || 'Rejected by admin').trim();
+  db.prepare("UPDATE deposits SET status = 'rejected', admin_note = ?, processed_at = CURRENT_TIMESTAMP WHERE id = ?").run(
+    note,
+    id
+  );
+  res.json({ ok: true, message: `Deposit #${id} rejected.` });
+});
+
+// Withdrawals
+router.get('/withdrawals', requireAdminApi, (req, res) => {
+  const status = String(req.query.status || 'all');
+  const where = status !== 'all' ? 'WHERE w.status = ?' : '';
+  const sql = `
+    SELECT w.*, u.name AS user_name, u.phone AS user_phone
+    FROM withdrawals w
+    JOIN users u ON u.id = w.user_id
+    ${where}
+    ORDER BY w.id DESC LIMIT 300
+  `;
+  const rows = status !== 'all' ? db.prepare(sql).all(status) : db.prepare(sql).all();
+  res.json({ ok: true, withdrawals: rows });
+});
+
+router.post('/withdrawals/:id/approve', requireAdminApi, (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const w = db.prepare('SELECT * FROM withdrawals WHERE id = ?').get(id);
+  if (!w) return res.status(404).json({ ok: false, error: 'Withdrawal not found.' });
+  if (w.status !== 'pending') {
+    return res.status(400).json({ ok: false, error: `Withdrawal already ${w.status}.` });
+  }
+
+  const note = String(req.body?.note || 'Paid via IMPS/NEFT').trim();
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      "UPDATE withdrawals SET status = 'approved', admin_note = ?, processed_at = CURRENT_TIMESTAMP WHERE id = ?"
+    ).run(note, id);
+    db.prepare('UPDATE users SET total_withdraw = total_withdraw + ? WHERE id = ?').run(w.amount, w.user_id);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    return res.status(500).json({ ok: false, error: 'Failed to approve withdrawal.' });
+  }
+  res.json({ ok: true, message: `Withdrawal #${id} marked approved.` });
+});
+
+router.post('/withdrawals/:id/reject', requireAdminApi, (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const w = db.prepare('SELECT * FROM withdrawals WHERE id = ?').get(id);
+  if (!w) return res.status(404).json({ ok: false, error: 'Withdrawal not found.' });
+  if (w.status !== 'pending') {
+    return res.status(400).json({ ok: false, error: `Withdrawal already ${w.status}.` });
+  }
+
+  const note = String(req.body?.note || 'Rejected & refunded').trim();
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      "UPDATE withdrawals SET status = 'rejected', admin_note = ?, processed_at = CURRENT_TIMESTAMP WHERE id = ?"
+    ).run(note, id);
+    db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').run(w.amount, w.user_id);
+    recordTransaction(w.user_id, 'withdraw', 'all', w.amount, 'credit', `Withdrawal #${id} Rejected (Refunded)`);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    return res.status(500).json({ ok: false, error: 'Failed to reject withdrawal.' });
+  }
+  res.json({ ok: true, message: `Withdrawal #${id} rejected and ₹${w.amount} refunded.` });
+});
+
+// Check-in Codes
+router.get('/checkin-codes', requireAdminApi, (_req, res) => {
+  const codes = db.prepare('SELECT * FROM checkin_codes ORDER BY id DESC').all();
+  res.json({ ok: true, codes });
+});
+
+router.post('/checkin-codes', requireAdminApi, (req, res) => {
+  const code = String(req.body?.code || '').trim().toUpperCase();
+  const minReward = parseFloat(req.body?.min_reward || '15');
+  const maxReward = parseFloat(req.body?.max_reward || '500');
+  const fixedReward = req.body?.fixed_reward ? parseFloat(req.body.fixed_reward) : null;
+  if (!code) return res.status(400).json({ ok: false, error: 'Code is required.' });
+
+  try {
+    const info = db
+      .prepare('INSERT INTO checkin_codes (code, min_reward, max_reward, fixed_reward, is_active) VALUES (?, ?, ?, ?, 1)')
+      .run(code, minReward, maxReward, fixedReward);
+    res.json({ ok: true, code: db.prepare('SELECT * FROM checkin_codes WHERE id = ?').get(info.lastInsertRowid) });
+  } catch {
+    res.status(409).json({ ok: false, error: 'Check-in code already exists.' });
+  }
+});
+
+router.patch('/checkin-codes/:id', requireAdminApi, (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const existing = db.prepare('SELECT * FROM checkin_codes WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ ok: false, error: 'Code not found.' });
+  const nextActive = existing.is_active ? 0 : 1;
+  db.prepare('UPDATE checkin_codes SET is_active = ? WHERE id = ?').run(nextActive, id);
+  res.json({ ok: true, is_active: nextActive });
+});
+
+// Settings
+router.get('/settings', requireAdminApi, (_req, res) => {
+  res.json({ ok: true, settings: getAllSettings() });
+});
+
+router.put('/settings', requireAdminApi, (req, res) => {
+  const updates = req.body || {};
+  const upsert = db.prepare(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+  );
+  for (const [k, v] of Object.entries(updates)) {
+    upsert.run(k, String(v));
+  }
+  res.json({ ok: true, settings: getAllSettings() });
+});
+
+router.post('/settings/qr', requireAdminApi, upload.single('qr_image'), (req, res) => {
+  const upsert = db.prepare(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+  );
+  if (req.body?.remove_qr === '1') {
+    upsert.run('upi_qr_image', '');
+    return res.json({ ok: true, upi_qr_image: '' });
+  }
+  if (!req.file) {
+    return res.status(400).json({ ok: false, error: 'Please select a QR image file.' });
+  }
+  const url = `/img/${req.file.filename}`;
+  upsert.run('upi_qr_image', url);
+  res.json({ ok: true, upi_qr_image: url });
+});
+
+router.post('/credit-daily-income', requireAdminApi, (_req, res) => {
+  const credited = creditDueDailyIncome(null);
+  res.json({ ok: true, credited_cycles: credited, message: `Processed ${credited} due daily income cycles.` });
+});
+
+// Reports
+router.get('/reports/summary', requireAdminApi, (req, res) => {
+  const from = req.query.from || '2000-01-01';
+  const to = req.query.to || '2099-12-31';
+
+  const deposits = db
+    .prepare(
+      `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
+       FROM deposits WHERE status = 'approved' AND date(created_at) BETWEEN ? AND ?`
+    )
+    .get(from, to);
+
+  const withdrawals = db
+    .prepare(
+      `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total, COALESCE(SUM(fee), 0) AS total_fee
+       FROM withdrawals WHERE status = 'approved' AND date(created_at) BETWEEN ? AND ?`
+    )
+    .get(from, to);
+
+  const planSales = db
+    .prepare(
+      `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
+       FROM user_plans WHERE date(created_at) BETWEEN ? AND ?`
+    )
+    .get(from, to);
+
+  const txBreakdown = db
+    .prepare(
+      `SELECT type, direction, COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
+       FROM transactions WHERE date(created_at) BETWEEN ? AND ?
+       GROUP BY type, direction`
+    )
+    .all(from, to);
+
+  const newUsers = db
+    .prepare(`SELECT COUNT(*) AS cnt FROM users WHERE date(created_at) BETWEEN ? AND ?`)
+    .get(from, to).cnt;
+
+  res.json({
+    ok: true,
+    range: { from, to },
+    summary: {
+      new_users: newUsers,
+      approved_deposits: deposits,
+      approved_withdrawals: withdrawals,
+      plan_sales: planSales,
+      net_cashflow: deposits.total - withdrawals.total,
+      transactions_by_type: txBreakdown,
+    },
+  });
+});
+
+function toCsv(rows) {
+  if (!rows || rows.length === 0) return '';
+  const headers = Object.keys(rows[0]);
+  const escape = (val) => {
+    const s = val === null || val === undefined ? '' : String(val);
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return [headers.join(','), ...rows.map((r) => headers.map((h) => escape(r[h])).join(','))].join('\n');
+}
+
+router.get('/reports/export', requireAdminApi, (req, res) => {
+  const type = String(req.query.type || 'deposits');
+  let rows = [];
+  if (type === 'users') {
+    rows = db
+      .prepare(
+        'SELECT id, name, phone, referral_code, vip_level, balance, total_recharge, total_withdraw, status, created_at FROM users ORDER BY id DESC'
+      )
+      .all();
+  } else if (type === 'withdrawals') {
+    rows = db
+      .prepare(
+        'SELECT w.id, w.user_id, u.phone, w.amount, w.fee, w.net_amount, w.realname, w.bank_account, w.ifsc, w.status, w.created_at FROM withdrawals w JOIN users u ON u.id = w.user_id ORDER BY w.id DESC'
+      )
+      .all();
+  } else if (type === 'transactions') {
+    rows = db.prepare('SELECT * FROM transactions ORDER BY id DESC LIMIT 2000').all();
+  } else {
+    rows = db
+      .prepare(
+        'SELECT d.id, d.user_id, u.phone, d.amount, d.gateway, d.utr_ref, d.status, d.created_at FROM deposits d JOIN users u ON u.id = d.user_id ORDER BY d.id DESC'
+      )
+      .all();
+  }
+  const csv = toCsv(rows);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="gritzo_${type}_report.csv"`);
+  res.send(csv);
+});
+
+module.exports = router;

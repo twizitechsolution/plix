@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>All Income Records |Gritzo</title>
+  <link rel="icon" href="/assets/img/logo.png" />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" href="/assets/css/common.css" />
+  <style>
+    .wrap { padding: 14px; }
+    .seg-tabs {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+      background: #fff; padding: 6px; border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.04); margin-bottom: 14px;
+    }
+    .seg-tab {
+      height: 38px; border: 0; border-radius: 9px; background: #fff;
+      font-size: 13px; font-weight: 600; color: #4b5563; cursor: pointer;
+    }
+    .seg-tab.active { background: linear-gradient(135deg, #5C0A28, #9E1946); color: #fff; }
+    .rec-row {
+      background: #fff; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px;
+      display: flex; justify-content: space-between; align-items: center;
+      border: 1px solid #edf0f2;
+    }
+    .rec-desc { font-size: 13px; font-weight: 600; color: #1f2937; }
+    .rec-date { font-size: 11px; color: #6b7280; margin-top: 2px; }
+    .rec-amt { font-size: 14px; font-weight: 700; }
+    .rec-amt.credit { color: #16a34a; }
+    .rec-amt.debit { color: #dc2626; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div class="top-header">
+      <a class="back-btn" href="/app/mine"><i class="fa-solid fa-chevron-left"></i></a>
+      <span id="headerTitle">Account Records</span>
+    </div>
+
+    <div class="wrap">
+      <div class="seg-tabs">
+        <button type="button" class="seg-tab active" data-tab="all" onclick="switchTab('all')">All</button>
+        <button type="button" class="seg-tab" data-tab="recharge" onclick="switchTab('recharge')">Recharge</button>
+        <button type="button" class="seg-tab" data-tab="withdraw" onclick="switchTab('withdraw')">Withdraw</button>
+      </div>
+
+      <div id="recordsList"></div>
+    </div>
+
+    <div class="bottom-nav" id="bottomNav"></div>
+  </div>
+
+  <div id="gToast"></div>
+  <script src="/js/app.js"></script>
+  <script>
+    Gritzo.renderBottomNav('mine');
+    const urlTab = new URLSearchParams(window.location.search).get('tab') || 'all';
+
+    async function switchTab(tab) {
+      document.querySelectorAll('.seg-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+      if (tab === 'recharge') document.title = 'Recharge Records |Gritzo';
+      else if (tab === 'withdraw') document.title = 'Withdrawal Records |Gritzo';
+      else document.title = 'All Income Records |Gritzo';
+
+      const res = await Gritzo.api('/api/profit?tab=' + encodeURIComponent(tab));
+      const c = document.getElementById('recordsList');
+      if (!res.ok || !res.records || res.records.length === 0) {
+        const msg =
+          tab === 'recharge'
+            ? 'No recharge records found'
+            : tab === 'withdraw'
+            ? 'No withdrawal records found'
+            : 'No all income records found';
+        c.innerHTML = `<div class="empty-state"><i class="fa-solid fa-receipt"></i><div>${msg}</div></div>`;
+        return;
+      }
+
+      c.innerHTML = res.records
+        .map(
+          (r) => `
+        <div class="rec-row">
+          <div>
+            <div class="rec-desc">${r.description}</div>
+            <div class="rec-date">${r.created_at}</div>
+          </div>
+          <div class="rec-amt ${r.direction}">
+            ${r.direction === 'credit' ? '+' : '-'}${Gritzo.formatINR(r.amount)}
+          </div>
+        </div>`
+        )
+        .join('');
+    }
+
+    switchTab(['all', 'recharge', 'withdraw'].includes(urlTab) ? urlTab : 'all');
+  </script>
+</body>
+</html>

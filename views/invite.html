@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Invite Friends | Gritzo</title>
+  <link rel="icon" href="/assets/img/logo.png" />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" href="/assets/css/common.css" />
+  <style>
+    .wrap { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .card { background: #fff; border-radius: 12px; padding: 16px; border: 1px solid #edf0f2; }
+    .card-title { font-size: 14.5px; font-weight: 700; color: #5C0A28; margin-bottom: 12px; }
+    .copy-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: #FFF5F7; border: 1px solid #F3E2E7; border-radius: 10px;
+      padding: 10px 12px; margin-bottom: 10px;
+    }
+    .copy-lbl { font-size: 11px; color: #7C5C68; }
+    .copy-val { font-size: 13px; font-weight: 600; color: #1F0F16; word-break: break-all; }
+    .copy-btn {
+      background: linear-gradient(135deg, #5C0A28, #9E1946); color: #fff; border: 0; border-radius: 8px;
+      padding: 7px 12px; font-size: 12px; font-weight: 600; cursor: pointer; flex-shrink: 0;
+    }
+    .share-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+    .share-btn {
+      height: 40px; border: 0; border-radius: 9px; font-size: 12.5px; font-weight: 600;
+      color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .share-wa { background: #10b981; }
+    .share-tg { background: #0284c7; }
+    .share-more { background: #9E1946; }
+    .tier-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: center; }
+    .tier-box {
+      background: #FFF1F2; border: 1px solid #FECDD3; border-radius: 12px; padding: 12px 6px;
+    }
+    .tier-pct { font-size: 20px; font-weight: 800; color: #9E1946; }
+    .tier-name { font-size: 12px; color: #6b7280; margin-top: 2px; }
+    .rules-list { padding-left: 18px; font-size: 12.5px; color: #4b5563; line-height: 1.75; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div class="top-header">
+      <a class="back-btn" href="/app/home"><i class="fa-solid fa-chevron-left"></i></a>
+      <span>Invite Friends</span>
+    </div>
+
+    <div class="wrap">
+      <div class="card">
+        <div class="card-title">Share &amp; Earn</div>
+        <div class="copy-row">
+          <div style="min-width:0;">
+            <div class="copy-lbl">Invitation Link</div>
+            <div class="copy-val" id="inviteLink">Loading...</div>
+          </div>
+          <button type="button" class="copy-btn" onclick="copyText(document.getElementById('inviteLink').textContent)">Copy Link</button>
+        </div>
+
+        <div class="copy-row">
+          <div>
+            <div class="copy-lbl">Invitation Code</div>
+            <div class="copy-val" id="inviteCode" style="font-size:16px;letter-spacing:1px;">---</div>
+          </div>
+          <button type="button" class="copy-btn" onclick="copyText(document.getElementById('inviteCode').textContent)">Copy Code</button>
+        </div>
+
+        <div class="share-grid">
+          <button type="button" class="share-btn share-wa" onclick="shareWhatsApp()"><i class="fa-brands fa-whatsapp"></i> WhatsApp</button>
+          <button type="button" class="share-btn share-tg" onclick="shareTelegram()"><i class="fa-brands fa-telegram"></i> Telegram</button>
+          <button type="button" class="share-btn share-more" onclick="shareMore()"><i class="fa-solid fa-share-nodes"></i> More</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Multi-Tier Rewards</div>
+        <div class="tier-grid">
+          <div class="tier-box">
+            <div class="tier-pct" id="l1Pct">10%</div>
+            <div class="tier-name">Level 1</div>
+          </div>
+          <div class="tier-box">
+            <div class="tier-pct" id="l2Pct">2%</div>
+            <div class="tier-name">Level 2</div>
+          </div>
+          <div class="tier-box">
+            <div class="tier-pct" id="l3Pct">1%</div>
+            <div class="tier-name">Level 3</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Invitation Rules</div>
+        <ul class="rules-list">
+          <li>Share your referral link or code with friends and family.</li>
+          <li>Commissions are credited in real time when team members invest or top up.</li>
+          <li>Commissions can be withdrawn directly to your bank account anytime.</li>
+          <li id="ruleSummary">You earn 10% from Level 1, 2% from Level 2, and 1% from Level 3 referrals.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="bottom-nav" id="bottomNav"></div>
+  </div>
+
+  <div id="gToast"></div>
+  <script src="/js/app.js"></script>
+  <script>
+    Gritzo.renderBottomNav('invite');
+    let refUrl = '';
+
+    function copyText(txt) {
+      navigator.clipboard?.writeText(txt).then(() => Gritzo.toast('Copied!')).catch(() => Gritzo.toast('Copied: ' + txt));
+    }
+    function shareWhatsApp() {
+      window.open(`https://wa.me/?text=${encodeURIComponent('Join Gritzo and earn daily income: ' + refUrl)}`, '_blank');
+    }
+    function shareTelegram() {
+      window.open(`https://t.me/share/url?url=${encodeURIComponent(refUrl)}&text=${encodeURIComponent('Join Gritzo!')}`, '_blank');
+    }
+    function shareMore() {
+      if (navigator.share) {
+        navigator.share({ title: 'Join Gritzo', url: refUrl }).catch(() => {});
+      } else {
+        copyText(refUrl);
+      }
+    }
+
+    (async () => {
+      const res = await Gritzo.api('/api/me');
+      if (!res.ok) return;
+      const code = res.user.referral_code;
+      refUrl = `${window.location.origin}/h5/pages/reset/register?id=${code}`;
+      document.getElementById('inviteCode').textContent = code;
+      document.getElementById('inviteLink').textContent = refUrl;
+      if (res.settings) {
+        document.getElementById('l1Pct').textContent = res.settings.comm_l1_pct + '%';
+        document.getElementById('l2Pct').textContent = res.settings.comm_l2_pct + '%';
+        document.getElementById('l3Pct').textContent = res.settings.comm_l3_pct + '%';
+        document.getElementById('ruleSummary').textContent =
+          `You earn ${res.settings.comm_l1_pct}% from Level 1, ${res.settings.comm_l2_pct}% from Level 2, and ${res.settings.comm_l3_pct}% from Level 3 referrals.`;
+      }
+    })();
+  </script>
+</body>
+</html>

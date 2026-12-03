@@ -1,0 +1,612 @@
+const express = require('express');
+const crypto = require('node:crypto');
+const QRCode = require('qrcode');
+const { db, getSetting, getAllSettings } = require('../db');
+const { hashPassword, verifyPassword, generateToken, generateReferralCode } = require('../auth');
+const { requireUserApi } = require('../middleware');
+const {
+  MISSION_TIERS,
+  recordTransaction,
+  distributeCommissions,
+  getTeamData,
+  getTodayDateStr,
+  getMissionStatus,
+} = require('../services/finance');
+
+const router = express.Router();
+
+function maskPhone(phone) {
+  const s = String(phone || '');
+  if (s.length < 7) return s;
+  return s.slice(0, 3) + '***' + s.slice(-4);
+}
+
+// Login
+router.post('/auth/login', (req, res) => {
+  const { phone, password } = req.body || {};
+  if (!phone || !password) {
+    return res.status(400).json({ ok: false, error: 'Phone number and password are required.' });
+  }
+  const cleanPhone = String(phone).trim().replace(/^\+91/, '');
+  const user = db.prepare('SELECT * FROM users WHERE phone = ?').get(cleanPhone);
+  if (!user || !verifyPassword(password, user.password_hash)) {
+    return res.status(401).json({ ok: false, error: 'Invalid phone number or password.' });
+  }
+  if (user.status !== 'active') {
+    return res.status(403).json({ ok: false, error: 'Account is suspended. Contact support.' });
+  }
+
+  const token = generateToken();
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 19)
+    .replace('T', ' ');
+  db.prepare("INSERT INTO sessions (token, principal_id, role, expires_at) VALUES (?, ?, 'user', ?)").run(
+    token,
+    user.id,
+    expiresAt
+  );
+
+  res.cookie('gritzo_session', token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+    path: '/',
+  });
+  return res.json({ ok: true, message: 'Login Successful!', redirect: '/app/home' });
+});
+
+// Register
+router.post('/auth/register', (req, res) => {
+  const { name, phone, password, rcode, agree_terms } = req.body || {};
+  if (!agree_terms) {
+    return res.status(400).json({ ok: false, error: 'Please agree to the Terms & Conditions.' });
+  }
+  const cleanName = String(name || '').trim();
+  const cleanPhone = String(phone || '').trim().replace(/^\+91/, '');
+  if (!cleanName || cleanName.length < 2) {
+    return res.status(400).json({ ok: false, error: 'Please enter your full name.' });
+  }
+  if (!/^\d{10}$/.test(cleanPhone)) {
+    return res.status(400).json({ ok: false, error: 'Please enter a valid 10-digit phone number.' });
+  }
+  if (!password || String(password).length < 4) {
+    return res.status(400).json({ ok: false, error: 'Password must be at least 4 characters.' });
+  }
+
+  const existing = db.prepare('SELECT id FROM users WHERE phone = ?').get(cleanPhone);
+  if (existing) {
+    return res.status(409).json({ ok: false, error: 'Phone number is already registered.' });
+  }
+
+  let referredBy = null;
+  if (rcode && String(rcode).trim()) {
+    const inviter = db
+      .prepare('SELECT id FROM users WHERE UPPER(referral_code) = UPPER(?)')
+      .get(String(rcode).trim());
+    if (!inviter) {
+      return res.status(400).json({ ok: false, error: 'Invalid invitation code.' });
+    }
+    referredBy = inviter.id;
+  }
+
+  const myCode = generateReferralCode(db);
+  const result = db
+    .prepare(
+      `INSERT INTO users (name, phone, password_hash, referral_code, referred_by, vip_level, balance)
+       VALUES (?, ?, ?, ?, ?, 'VIP0', 0)`
+    )
+    .run(cleanName, cleanPhone, hashPassword(password), myCode, referredBy);
+
+  const userId = result.lastInsertRowid;
+  const token = generateToken();
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 19)
+    .replace('T', ' ');
+  db.prepare("INSERT INTO sessions (token, principal_id, role, expires_at) VALUES (?, ?, 'user', ?)").run(
+    token,
+    userId,
+    expiresAt
+  );
+
+  res.cookie('gritzo_session', token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+    path: '/',
+  });
+  return res.json({ ok: true, message: 'Registration Successful!', redirect: '/app/home' });
+});
+
+// Logout
+router.post('/auth/logout', (req, res) => {
+  const token = req.cookies?.gritzo_session;
+  if (token) {
+    db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+  }
+  res.clearCookie('gritzo_session', { path: '/' });
+  res.json({ ok: true, redirect: '/h5/pages/reset/login' });
+});
+
+// Current User Profile & Settings
+router.get('/me', requireUserApi, (req, res) => {
+  const u = req.user;
+  const bank = db.prepare('SELECT realname, bank_account, ifsc, updated_at FROM bank_accounts WHERE user_id = ?').get(u.id);
+  const settings = getAllSettings();
+  res.json({
+    ok: true,
+    user: {
+      id: u.id,
+      name: u.name,
+      phone: u.phone,
+      masked_phone: maskPhone(u.phone),
+      referral_code: u.referral_code,
+      vip_level: u.vip_level,
+      balance: u.balance,
+      total_recharge: u.total_recharge,
+      total_withdraw: u.total_withdraw,
+    },
+    bank: bank || null,
+    settings: {
+      min_withdrawal: parseFloat(settings.min_withdrawal || '150'),
+      max_withdrawal: parseFloat(settings.max_withdrawal || '50000'),
+      withdrawal_fee_pct: parseFloat(settings.withdrawal_fee_pct || '0'),
+      withdrawal_start_hour: parseInt(settings.withdrawal_start_hour || '7', 10),
+      withdrawal_end_hour: parseInt(settings.withdrawal_end_hour || '18', 10),
+      min_investment: parseFloat(settings.min_investment || '295'),
+      comm_l1_pct: parseFloat(settings.comm_l1_pct || '10'),
+      comm_l2_pct: parseFloat(settings.comm_l2_pct || '2'),
+      comm_l3_pct: parseFloat(settings.comm_l3_pct || '1'),
+      telegram_channel: settings.telegram_channel,
+      telegram_support: settings.telegram_support,
+      announcement_text: settings.announcement_text,
+    },
+  });
+});
+
+// Plans list
+router.get('/plans', requireUserApi, (req, res) => {
+  const plans = db
+    .prepare("SELECT * FROM plans WHERE status = 'active' ORDER BY is_vip ASC, sort_order ASC, id ASC")
+    .all();
+  const hasRecommended =
+    db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM user_plans up
+         JOIN plans p ON p.id = up.plan_id
+         WHERE up.user_id = ? AND (p.badge = 'Recommended' OR p.title LIKE '%Recommended%')`
+      )
+      .get(req.user.id).cnt > 0;
+  const hasVip =
+    db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM user_plans up
+         JOIN plans p ON p.id = up.plan_id
+         WHERE up.user_id = ? AND p.is_vip = 'yes'`
+      )
+      .get(req.user.id).cnt > 0;
+  res.json({ ok: true, plans, has_recommended: hasRecommended, has_vip: hasVip });
+});
+
+// Buy a plan
+router.post('/plans/buy', requireUserApi, (req, res) => {
+  const planId = parseInt(req.body?.product_id || req.body?.plan_id, 10);
+  if (!planId) {
+    return res.status(400).json({ ok: false, error: 'Invalid plan selected.' });
+  }
+  const plan = db.prepare("SELECT * FROM plans WHERE id = ? AND status = 'active'").get(planId);
+  if (!plan) {
+    return res.status(404).json({ ok: false, error: 'Plan not found or inactive.' });
+  }
+
+  const isRecommendedPlan = plan.badge === 'Recommended' || /recommended/i.test(plan.title);
+  const hasRecommended =
+    db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM user_plans up
+         JOIN plans p ON p.id = up.plan_id
+         WHERE up.user_id = ? AND (p.badge = 'Recommended' OR p.title LIKE '%Recommended%')`
+      )
+      .get(req.user.id).cnt > 0;
+
+  if (!hasRecommended && !isRecommendedPlan) {
+    return res.status(400).json({
+      ok: false,
+      code: 'RECOMMENDED_REQUIRED',
+      error: 'You must buy the Recommended plan first before purchasing any other plan.',
+    });
+  }
+
+  const freshUser = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  if (freshUser.balance < plan.price) {
+    return res.status(400).json({
+      ok: false,
+      error: `Insufficient balance (₹${freshUser.balance.toFixed(2)}). Please recharge ₹${(plan.price - freshUser.balance).toFixed(2)} more.`,
+    });
+  }
+
+  db.exec('BEGIN');
+  try {
+    db.prepare('UPDATE users SET balance = balance - ? WHERE id = ?').run(plan.price, freshUser.id);
+    if (plan.is_vip === 'yes' && freshUser.vip_level === 'VIP0') {
+      db.prepare("UPDATE users SET vip_level = 'VIP1' WHERE id = ?").run(freshUser.id);
+    }
+    db.prepare(
+      `INSERT INTO user_plans (user_id, plan_id, plan_title, amount, daily_income, cycle_days)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).run(freshUser.id, plan.id, plan.title, plan.price, plan.daily_income, plan.cycle_days);
+
+    recordTransaction(freshUser.id, 'plan_buy', 'all', plan.price, 'debit', `Purchased ${plan.title}`);
+    distributeCommissions(freshUser.id, plan.price, plan.title);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    return res.status(500).json({ ok: false, error: 'Failed to process purchase.' });
+  }
+
+  const updated = db.prepare('SELECT balance, vip_level FROM users WHERE id = ?').get(freshUser.id);
+  res.json({
+    ok: true,
+    message: `Successfully purchased ${plan.title}!`,
+    balance: updated.balance,
+    vip_level: updated.vip_level,
+  });
+});
+
+// Recharge / Deposit request
+router.post('/recharge', requireUserApi, (req, res) => {
+  const amount = parseFloat(req.body?.amo || req.body?.amount);
+  const gateway = String(req.body?.gateway || 'pay_a').trim();
+  const utrRef = String(req.body?.utr_ref || '').trim();
+  const minInv = parseFloat(getSetting('min_investment', '295'));
+
+  if (Number.isNaN(amount) || amount < minInv) {
+    return res.status(400).json({ ok: false, error: `Minimum recharge amount is ₹${minInv}.` });
+  }
+
+  const info = db
+    .prepare("INSERT INTO deposits (user_id, amount, gateway, utr_ref, status) VALUES (?, ?, ?, ?, 'pending')")
+    .run(req.user.id, amount, gateway, utrRef);
+
+  res.json({
+    ok: true,
+    deposit_id: info.lastInsertRowid,
+    redirect: `/app/pay?order_id=${info.lastInsertRowid}`,
+    message: `Recharge order #${info.lastInsertRowid} created.`,
+  });
+});
+
+// Dedicated Pay Page Data & QR
+router.get('/pay/:orderId', requireUserApi, (req, res) => {
+  const orderId = parseInt(req.params.orderId, 10);
+  const dep = db.prepare('SELECT * FROM deposits WHERE id = ? AND user_id = ?').get(orderId, req.user.id);
+  if (!dep) return res.status(404).json({ ok: false, error: 'Deposit order not found.' });
+
+  const upiId = getSetting('upi_id', '9234502187@mbkns');
+  const upiName = getSetting('upi_name', 'Gritzo Pay');
+  const customQr = getSetting('upi_qr_image', '');
+  const createdMs = new Date(dep.created_at.replace(' ', 'T') + 'Z').getTime();
+  const expiresAtMs = createdMs + 10 * 60 * 1000;
+  const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiName)}&am=${dep.amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent('GRZ' + dep.id)}`;
+
+  res.json({
+    ok: true,
+    order: dep,
+    upi_id: upiId,
+    upi_name: upiName,
+    custom_qr_image: customQr,
+    upi_uri: upiUri,
+    expires_at_ms: expiresAtMs,
+  });
+});
+
+router.get('/pay/qr/:orderId', requireUserApi, async (req, res) => {
+  const orderId = parseInt(req.params.orderId, 10);
+  const dep = db.prepare('SELECT * FROM deposits WHERE id = ? AND user_id = ?').get(orderId, req.user.id);
+  if (!dep) return res.status(404).send('Not found');
+
+  const upiId = getSetting('upi_id', '9234502187@mbkns');
+  const upiName = getSetting('upi_name', 'Gritzo Pay');
+  const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiName)}&am=${dep.amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent('GRZ' + dep.id)}`;
+
+  try {
+    const png = await QRCode.toBuffer(upiUri, { width: 280, margin: 2 });
+    res.setHeader('Content-Type', 'image/png');
+    res.send(png);
+  } catch {
+    res.status(500).send('QR error');
+  }
+});
+
+router.post('/pay/:orderId/utr', requireUserApi, (req, res) => {
+  const orderId = parseInt(req.params.orderId, 10);
+  const utr = String(req.body?.utr_ref || '').trim();
+  if (!utr || utr.length < 6) {
+    return res.status(400).json({ ok: false, error: 'Please enter a valid UTR / Reference Number (min 6 characters).' });
+  }
+  const dep = db.prepare('SELECT * FROM deposits WHERE id = ? AND user_id = ?').get(orderId, req.user.id);
+  if (!dep) return res.status(404).json({ ok: false, error: 'Deposit order not found.' });
+  if (dep.status !== 'pending') {
+    return res.status(400).json({ ok: false, error: `This order is already ${dep.status}.` });
+  }
+
+  db.prepare('UPDATE deposits SET utr_ref = ? WHERE id = ?').run(utr, orderId);
+  res.json({
+    ok: true,
+    message: 'UTR submitted! Your deposit is pending admin verification.',
+    redirect: '/app/profit?tab=recharge',
+  });
+});
+
+// Bank Settings
+router.get('/bank', requireUserApi, (req, res) => {
+  const bank = db.prepare('SELECT realname, bank_account, ifsc, updated_at FROM bank_accounts WHERE user_id = ?').get(req.user.id);
+  res.json({ ok: true, bank: bank || null });
+});
+
+router.post('/bank', requireUserApi, (req, res) => {
+  const realname = String(req.body?.realname || '').trim();
+  const bankAccount = String(req.body?.bank_account || '').trim();
+  const ifsc = String(req.body?.ifsc || '').trim().toUpperCase();
+  const terms = req.body?.terms;
+
+  if (!terms) {
+    return res.status(400).json({ ok: false, error: 'You must agree to the Terms & Conditions.' });
+  }
+  if (realname.length < 2) {
+    return res.status(400).json({ ok: false, error: 'Please enter account holder real name.' });
+  }
+  if (!/^\d{6,22}$/.test(bankAccount)) {
+    return res.status(400).json({ ok: false, error: 'Please enter a valid bank account number.' });
+  }
+  if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
+    return res.status(400).json({ ok: false, error: 'Please enter a valid 11-character IFSC code (e.g. SBIN0001234).' });
+  }
+
+  db.prepare(
+    `INSERT INTO bank_accounts (user_id, realname, bank_account, ifsc, updated_at)
+     VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+     ON CONFLICT(user_id) DO UPDATE SET
+       realname = excluded.realname,
+       bank_account = excluded.bank_account,
+       ifsc = excluded.ifsc,
+       updated_at = CURRENT_TIMESTAMP`
+  ).run(req.user.id, realname, bankAccount, ifsc);
+
+  res.json({ ok: true, message: 'Bank account saved successfully!' });
+});
+
+// Withdrawal request
+router.post('/withdraw', requireUserApi, (req, res) => {
+  const amount = parseFloat(req.body?.amount);
+  const minW = parseFloat(getSetting('min_withdrawal', '150'));
+  const maxW = parseFloat(getSetting('max_withdrawal', '50000'));
+  const feePct = parseFloat(getSetting('withdrawal_fee_pct', '0'));
+  const startH = parseInt(getSetting('withdrawal_start_hour', '7'), 10);
+  const endH = parseInt(getSetting('withdrawal_end_hour', '18'), 10);
+  const requirePlan = getSetting('require_plan_for_withdraw', '1') === '1';
+
+  const bank = db.prepare('SELECT * FROM bank_accounts WHERE user_id = ?').get(req.user.id);
+  if (!bank) {
+    return res.status(400).json({ ok: false, error: 'Please bind your bank account first.' });
+  }
+
+  const nowHour = new Date().getHours();
+  if (nowHour < startH || nowHour >= endH) {
+    return res.status(400).json({
+      ok: false,
+      error: `Withdrawals are only available between ${String(startH).padStart(2, '0')}:00 and ${String(endH).padStart(2, '0')}:00.`,
+    });
+  }
+
+  if (Number.isNaN(amount) || amount < minW || amount > maxW) {
+    return res.status(400).json({ ok: false, error: `Withdrawal amount must be between ₹${minW} and ₹${maxW}.` });
+  }
+
+  if (requirePlan) {
+    const vipCount = db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM user_plans up
+         JOIN plans p ON p.id = up.plan_id
+         WHERE up.user_id = ? AND p.is_vip = 'yes'`
+      )
+      .get(req.user.id).cnt;
+    if (vipCount === 0) {
+      return res.status(400).json({
+        ok: false,
+        code: 'VIP_REQUIRED',
+        error: 'You must to buy VIP plan',
+      });
+    }
+  }
+
+  const freshUser = db.prepare('SELECT balance FROM users WHERE id = ?').get(req.user.id);
+  if (freshUser.balance < amount) {
+    return res.status(400).json({ ok: false, error: 'Insufficient withdrawable balance.' });
+  }
+
+  const fee = Math.round(amount * (feePct / 100) * 100) / 100;
+  const netAmount = Math.round((amount - fee) * 100) / 100;
+
+  db.exec('BEGIN');
+  try {
+    db.prepare('UPDATE users SET balance = balance - ? WHERE id = ?').run(amount, req.user.id);
+    db.prepare(
+      `INSERT INTO withdrawals (user_id, amount, fee, net_amount, realname, bank_account, ifsc, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`
+    ).run(req.user.id, amount, fee, netAmount, bank.realname, bank.bank_account, bank.ifsc);
+
+    recordTransaction(req.user.id, 'withdraw', 'withdraw', amount, 'debit', `Withdrawal request (Net ₹${netAmount.toFixed(2)})`);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    return res.status(500).json({ ok: false, error: 'Failed to submit withdrawal.' });
+  }
+
+  res.json({ ok: true, message: 'Withdrawal request submitted successfully!' });
+});
+
+// Daily Check-in
+router.post('/checkin', requireUserApi, (req, res) => {
+  const code = String(req.body?.checkin_code || '').trim();
+  if (!code) {
+    return res.status(400).json({ ok: false, error: 'Please enter a check-in code.' });
+  }
+
+  const codeRow = db
+    .prepare('SELECT * FROM checkin_codes WHERE UPPER(code) = UPPER(?) AND is_active = 1')
+    .get(code);
+  if (!codeRow) {
+    return res.status(400).json({ ok: false, error: 'Invalid or expired check-in code.' });
+  }
+
+  const lastCheckin = db
+    .prepare('SELECT created_at FROM checkins WHERE user_id = ? ORDER BY id DESC LIMIT 1')
+    .get(req.user.id);
+  if (lastCheckin) {
+    const lastMs = new Date(lastCheckin.created_at.replace(' ', 'T') + 'Z').getTime();
+    if (Date.now() - lastMs < 24 * 60 * 60 * 1000) {
+      return res.status(400).json({ ok: false, error: 'You can claim your check-in reward once every 24 hours.' });
+    }
+  }
+
+  const reward =
+    codeRow.fixed_reward !== null && codeRow.fixed_reward !== undefined
+      ? codeRow.fixed_reward
+      : crypto.randomInt(Math.floor(codeRow.min_reward), Math.floor(codeRow.max_reward) + 1);
+
+  db.exec('BEGIN');
+  try {
+    db.prepare('INSERT INTO checkins (user_id, code, reward) VALUES (?, ?, ?)').run(req.user.id, codeRow.code, reward);
+    db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').run(reward, req.user.id);
+    recordTransaction(req.user.id, 'checkin', 'all', reward, 'credit', `Daily Check-in Bonus (${codeRow.code})`);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    return res.status(500).json({ ok: false, error: 'Check-in failed.' });
+  }
+
+  res.json({ ok: true, reward, message: `Congratulations! You claimed ₹${reward} check-in bonus!` });
+});
+
+// Missions
+router.get('/missions', requireUserApi, (req, res) => {
+  const status = getMissionStatus(req.user.id);
+  res.json({ ok: true, ...status });
+});
+
+router.post('/missions/claim', requireUserApi, (req, res) => {
+  const target = parseInt(req.body?.target, 10);
+  const tier = MISSION_TIERS.find((t) => t.target === target);
+  if (!tier) {
+    return res.status(400).json({ ok: false, error: 'Invalid mission tier.' });
+  }
+
+  const status = getMissionStatus(req.user.id);
+  const tierState = status.tiers.find((t) => t.target === target);
+  if (!tierState || tierState.status === 'locked') {
+    return res.status(400).json({ ok: false, error: `Invite ${tierState?.remaining || target} more active members to unlock.` });
+  }
+  if (tierState.status === 'claimed') {
+    return res.status(400).json({ ok: false, error: 'Reward already claimed today.' });
+  }
+
+  const today = getTodayDateStr();
+  db.exec('BEGIN');
+  try {
+    db.prepare('INSERT INTO mission_claims (user_id, tier_target, reward, claim_date) VALUES (?, ?, ?, ?)').run(
+      req.user.id,
+      tier.target,
+      tier.reward,
+      today
+    );
+    db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').run(tier.reward, req.user.id);
+    recordTransaction(req.user.id, 'mission', 'all', tier.reward, 'credit', `Team Mission Reward (${tier.target} active members)`);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    return res.status(400).json({ ok: false, error: 'Could not claim mission reward.' });
+  }
+
+  res.json({ ok: true, reward: tier.reward, message: `Claimed +₹${tier.reward} mission reward!` });
+});
+
+// Team
+router.get('/team', requireUserApi, (req, res) => {
+  const data = getTeamData(req.user.id);
+  res.json({
+    ok: true,
+    commission: data.commission,
+    team_recharge: data.team_recharge,
+    total_members: data.total_members,
+    members: data.members.map((m) => ({
+      id: m.id,
+      name: m.name,
+      masked_phone: maskPhone(m.phone),
+      level: m.level,
+      vip_level: m.vip_level,
+      total_recharge: m.total_recharge,
+      created_at: m.created_at,
+    })),
+  });
+});
+
+// Purchased Plans / Income Details
+router.get('/purchase', requireUserApi, (req, res) => {
+  const rows = db.prepare('SELECT * FROM user_plans WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
+  const active = rows.filter((r) => r.status === 'active');
+  const invested = rows.reduce((s, r) => s + r.amount, 0);
+  const dailyIncome = active.reduce((s, r) => s + r.daily_income, 0);
+
+  res.json({
+    ok: true,
+    stats: {
+      total_plans: rows.length,
+      active_plans: active.length,
+      invested,
+      daily_income: dailyIncome,
+    },
+    plans: rows,
+  });
+});
+
+// Account Records (/app/profit)
+router.get('/profit', requireUserApi, (req, res) => {
+  const tab = String(req.query.tab || 'all').toLowerCase();
+  let rows;
+  if (tab === 'recharge') {
+    rows = db
+      .prepare('SELECT id, amount, gateway, status, created_at FROM deposits WHERE user_id = ? ORDER BY id DESC')
+      .all(req.user.id)
+      .map((d) => ({
+        id: d.id,
+        type: 'recharge',
+        direction: 'credit',
+        amount: d.amount,
+        status: d.status,
+        description: `Recharge via ${d.gateway.toUpperCase()} (${d.status})`,
+        created_at: d.created_at,
+      }));
+  } else if (tab === 'withdraw') {
+    rows = db
+      .prepare('SELECT id, amount, net_amount, status, created_at FROM withdrawals WHERE user_id = ? ORDER BY id DESC')
+      .all(req.user.id)
+      .map((w) => ({
+        id: w.id,
+        type: 'withdraw',
+        direction: 'debit',
+        amount: w.amount,
+        status: w.status,
+        description: `Withdrawal ₹${w.net_amount.toFixed(2)} (${w.status})`,
+        created_at: w.created_at,
+      }));
+  } else {
+    rows = db
+      .prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 100')
+      .all(req.user.id);
+  }
+  res.json({ ok: true, tab, records: rows });
+});
+
+module.exports = router;

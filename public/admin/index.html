@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Panel | Gritzo</title>
+  <link rel="icon" href="/assets/img/logo_a.png" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <style>
+    :root { --primary: #9E1946; --primary-light: #BE185D; --bg: #FDF8F9; --ink: #1F0F16; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--ink); display: flex; min-height: 100vh; }
+
+    .sidebar {
+      width: 240px; background: #4A071E; color: #fff; display: flex; flex-direction: column;
+      flex-shrink: 0; position: sticky; top: 0; height: 100vh;
+    }
+    .sb-brand {
+      padding: 20px 18px; display: flex; align-items: center; gap: 10px;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+    }
+    .sb-brand img { width: 34px; height: 34px; border-radius: 8px; }
+    .sb-brand span { font-size: 16px; font-weight: 700; }
+    .sb-nav { padding: 12px 10px; flex: 1; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+    .sb-item {
+      display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 10px;
+      color: #cbd5e1; font-size: 13.5px; font-weight: 500; cursor: pointer; border: 0; background: none; text-align: left;
+    }
+    .sb-item:hover { background: rgba(255,255,255,0.08); color: #fff; }
+    .sb-item.active { background: var(--primary-light); color: #fff; font-weight: 600; }
+    .sb-foot { padding: 14px; border-top: 1px solid rgba(255,255,255,0.1); }
+    .logout-btn {
+      width: 100%; padding: 10px; border-radius: 8px; border: 0; background: rgba(239,68,68,0.2);
+      color: #fca5a5; font-weight: 600; cursor: pointer;
+    }
+
+    .main { flex: 1; padding: 24px; overflow-x: auto; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px; flex-wrap: wrap; gap: 12px; }
+    .topbar h2 { font-size: 22px; font-weight: 700; }
+    .btn {
+      border: 0; border-radius: 8px; padding: 9px 16px; font-size: 13px; font-weight: 600;
+      cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-success { background: #16a34a; color: #fff; }
+    .btn-danger { background: #dc2626; color: #fff; }
+    .btn-outline { background: #fff; border: 1px solid #cbd5e1; color: #334155; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 24px; }
+    .kpi-card { background: #fff; border-radius: 12px; padding: 18px; box-shadow: 0 1px 4px rgba(0,0,0,0.05); }
+    .kpi-lbl { font-size: 12.5px; color: #64748b; font-weight: 500; }
+    .kpi-val { font-size: 24px; font-weight: 700; margin-top: 6px; color: var(--ink); }
+    .kpi-sub { font-size: 11.5px; color: #64748b; margin-top: 4px; }
+
+    .panel { background: #fff; border-radius: 12px; padding: 18px; box-shadow: 0 1px 4px rgba(0,0,0,0.05); margin-bottom: 18px; }
+    .panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px; }
+    .search-box {
+      height: 38px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 12px; font-size: 13px; min-width: 240px;
+    }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #f1f5f9; }
+    th { background: #f8fafc; font-weight: 600; color: #475569; font-size: 12px; text-transform: uppercase; }
+    .badge { padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; display: inline-block; }
+    .badge-pending { background: #fef3c7; color: #92400e; }
+    .badge-approved, .badge-active { background: #dcfce7; color: #166534; }
+    .badge-rejected, .badge-banned, .badge-inactive { background: #fee2e2; color: #991b1b; }
+
+    .section { display: none; }
+    .section.active { display: block; }
+
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+    .fg label { display: block; font-size: 12px; font-weight: 600; color: #475569; margin-bottom: 5px; }
+    .fg input, .fg select, .fg textarea {
+      width: 100%; padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; font-family: inherit;
+    }
+
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 999;
+      display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-bg.open { display: flex; }
+    .modal-card { width: 100%; max-width: 500px; background: #fff; border-radius: 14px; padding: 20px; max-height: 90vh; overflow-y: auto; }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    #adminToast {
+      position: fixed; bottom: 24px; right: 24px; background: #1e0836; color: #fff;
+      padding: 12px 18px; border-radius: 10px; font-size: 13px; font-weight: 500;
+      z-index: 9999; display: none; box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+    }
+
+    @media (max-width: 768px) {
+      body { flex-direction: column; }
+      .sidebar { width: 100%; height: auto; position: static; }
+      .sb-nav { flex-direction: row; flex-wrap: wrap; }
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="sb-brand">
+      <img src="/assets/img/logo_a.png" alt="Gritzo" />
+      <span>PLIX Admin</span>
+    </div>
+    <nav class="sb-nav">
+      <button class="sb-item active" onclick="showSection('dashboard', this)"><i class="fa-solid fa-chart-pie"></i> Dashboard</button>
+      <button class="sb-item" onclick="showSection('users', this)"><i class="fa-solid fa-users"></i> Users</button>
+      <button class="sb-item" onclick="showSection('plans', this)"><i class="fa-solid fa-cubes"></i> Plans</button>
+      <button class="sb-item" onclick="showSection('deposits', this)"><i class="fa-solid fa-arrow-down-to-line"></i> Deposits</button>
+      <button class="sb-item" onclick="showSection('withdrawals', this)"><i class="fa-solid fa-money-bill-transfer"></i> Withdrawals</button>
+      <button class="sb-item" onclick="showSection('checkins', this)"><i class="fa-solid fa-gift"></i> Check-in Codes</button>
+      <button class="sb-item" onclick="showSection('reports', this)"><i class="fa-solid fa-file-csv"></i> Reports</button>
+      <button class="sb-item" onclick="showSection('settings', this)"><i class="fa-solid fa-gear"></i> Settings</button>
+    </nav>
+    <div class="sb-foot">
+      <button class="logout-btn" onclick="adminLogout()"><i class="fa-solid fa-right-from-bracket"></i> Logout</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <!-- DASHBOARD -->
+    <section id="sec-dashboard" class="section active">
+      <div class="topbar">
+        <h2>Dashboard Overview</h2>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-outline" onclick="window.open('/app/home', '_blank')"><i class="fa-solid fa-external-link"></i> Open User App</button>
+          <button class="btn btn-primary" onclick="runDailyIncome()"><i class="fa-solid fa-clock"></i> Credit Due Daily Income</button>
+        </div>
+      </div>
+      <div class="kpi-grid" id="kpiGrid"></div>
+    </section>
+
+    <!-- USERS -->
+    <section id="sec-users" class="section">
+      <div class="topbar">
+        <h2>Manage Users</h2>
+        <input type="text" class="search-box" id="userSearch" placeholder="Search ID, phone, name, code..." oninput="loadUsers()" />
+      </div>
+      <div class="panel">
+        <table>
+          <thead>
+            <tr><th>ID</th><th>Name</th><th>Phone</th><th>VIP</th><th>Balance</th><th>Recharge</th><th>Withdraw</th><th>Status</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="usersTbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- PLANS -->
+    <section id="sec-plans" class="section">
+      <div class="topbar">
+        <h2>Manage Investment Plans</h2>
+        <button class="btn btn-primary" onclick="openPlanModal()"><i class="fa-solid fa-plus"></i> Add New Plan</button>
+      </div>
+      <div class="panel">
+        <table>
+          <thead>
+            <tr><th>ID</th><th>Image</th><th>Title</th><th>Type</th><th>Price</th><th>Daily</th><th>Cycle</th><th>Total</th><th>Status</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="plansTbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- DEPOSITS -->
+    <section id="sec-deposits" class="section">
+      <div class="topbar">
+        <h2>Manage Deposits / Recharges</h2>
+        <select id="depFilter" class="search-box" style="min-width:160px;" onchange="loadDeposits()">
+          <option value="all">All Status</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+        </select>
+      </div>
+      <div class="panel">
+        <table>
+          <thead>
+            <tr><th>ID</th><th>User</th><th>Amount</th><th>Gateway</th><th>UTR/Ref</th><th>Status</th><th>Date</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="depositsTbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- WITHDRAWALS -->
+    <section id="sec-withdrawals" class="section">
+      <div class="topbar">
+        <h2>Manage Withdrawals</h2>
+        <select id="wdFilter" class="search-box" style="min-width:160px;" onchange="loadWithdrawals()">
+          <option value="all">All Status</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+        </select>
+      </div>
+      <div class="panel">
+        <table>
+          <thead>
+            <tr><th>ID</th><th>User</th><th>Amount</th><th>Net</th><th>Bank Details</th><th>Status</th><th>Date</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="withdrawalsTbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- CHECKIN CODES -->
+    <section id="sec-checkins" class="section">
+      <div class="topbar"><h2>Check-in Codes</h2></div>
+      <div class="panel">
+        <form id="newCodeForm" class="form-grid" style="align-items:end;">
+          <div class="fg"><label>Code</label><input type="text" id="ccCode" placeholder="e.g. BONUS100" required /></div>
+          <div class="fg"><label>Min Reward (₹)</label><input type="number" id="ccMin" value="15" required /></div>
+          <div class="fg"><label>Max Reward (₹)</label><input type="number" id="ccMax" value="500" required /></div>
+          <div class="fg"><label>Fixed Reward (Optional)</label><input type="number" id="ccFixed" placeholder="Leave blank for random" /></div>
+          <div><button type="submit" class="btn btn-primary" style="width:100%;">Create Code</button></div>
+        </form>
+      </div>
+      <div class="panel">
+        <table>
+          <thead><tr><th>ID</th><th>Code</th><th>Reward Range</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody id="codesTbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- REPORTS -->
+    <section id="sec-reports" class="section">
+      <div class="topbar">
+        <h2>Financial Reports &amp; CSV Export</h2>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <a class="btn btn-outline" href="/api/admin/reports/export?type=users"><i class="fa-solid fa-download"></i> Users CSV</a>
+          <a class="btn btn-outline" href="/api/admin/reports/export?type=deposits"><i class="fa-solid fa-download"></i> Deposits CSV</a>
+          <a class="btn btn-outline" href="/api/admin/reports/export?type=withdrawals"><i class="fa-solid fa-download"></i> Withdrawals CSV</a>
+          <a class="btn btn-outline" href="/api/admin/reports/export?type=transactions"><i class="fa-solid fa-download"></i> Transactions CSV</a>
+        </div>
+      </div>
+      <div class="panel">
+        <div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin-bottom:16px;">
+          <div class="fg"><label>From Date</label><input type="date" id="repFrom" value="2020-01-01" /></div>
+          <div class="fg"><label>To Date</label><input type="date" id="repTo" value="2030-12-31" /></div>
+          <button class="btn btn-primary" onclick="loadReports()">Generate Report</button>
+        </div>
+        <div class="kpi-grid" id="reportSummaryGrid"></div>
+        <h4 style="margin:12px 0 8px;">Transaction Breakdown</h4>
+        <table>
+          <thead><tr><th>Type</th><th>Direction</th><th>Count</th><th>Total Amount</th></tr></thead>
+          <tbody id="reportTxTbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="sec-settings" class="section">
+      <div class="topbar"><h2>Platform Settings</h2></div>
+      <div class="panel">
+        <form id="settingsForm" class="form-grid">
+          <div class="fg"><label>Min Withdrawal (₹)</label><input type="number" name="min_withdrawal" /></div>
+          <div class="fg"><label>Max Withdrawal (₹)</label><input type="number" name="max_withdrawal" /></div>
+          <div class="fg"><label>Withdrawal Fee (%)</label><input type="number" name="withdrawal_fee_pct" /></div>
+          <div class="fg"><label>Withdraw Start Hour (0-23)</label><input type="number" name="withdrawal_start_hour" /></div>
+          <div class="fg"><label>Withdraw End Hour (0-23)</label><input type="number" name="withdrawal_end_hour" /></div>
+          <div class="fg"><label>Require Plan for Withdraw (1/0)</label><input type="number" name="require_plan_for_withdraw" min="0" max="1" /></div>
+          <div class="fg"><label>Min Investment / Recharge (₹)</label><input type="number" name="min_investment" /></div>
+          <div class="fg"><label>Level 1 Commission (%)</label><input type="number" name="comm_l1_pct" /></div>
+          <div class="fg"><label>Level 2 Commission (%)</label><input type="number" name="comm_l2_pct" /></div>
+          <div class="fg"><label>Level 3 Commission (%)</label><input type="number" name="comm_l3_pct" /></div>
+          <div class="fg"><label>Telegram Channel URL</label><input type="text" name="telegram_channel" /></div>
+          <div class="fg"><label>Telegram Support URL</label><input type="text" name="telegram_support" /></div>
+          <div class="fg"><label>UPI ID (for Recharge)</label><input type="text" name="upi_id" placeholder="e.g. 9234502187@mbkns" /></div>
+          <div class="fg"><label>UPI Payee Name</label><input type="text" name="upi_name" placeholder="Gritzo Pay" /></div>
+          <div class="fg" style="grid-column:1/-1;"><label>Announcement Text</label><textarea name="announcement_text" rows="3"></textarea></div>
+          <div style="grid-column:1/-1;"><button type="submit" class="btn btn-primary">Save All Settings</button></div>
+        </form>
+      </div>
+      <div class="panel">
+        <h4 style="margin-bottom:10px;">Custom Static QR Code (Optional)</h4>
+        <p style="font-size:12.5px;color:#64748b;margin-bottom:12px;">If left empty, the recharge page automatically generates an amount-bound dynamic UPI QR code from your UPI ID above.</p>
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+          <img id="qrSettingsPreview" src="" style="width:90px;height:90px;border-radius:8px;border:1px solid #e2e8f0;object-fit:contain;display:none;" />
+          <input type="file" id="qrSettingsFile" accept="image/*" />
+          <button type="button" class="btn btn-primary btn-sm" onclick="uploadCustomQr()">Upload QR</button>
+          <button type="button" class="btn btn-danger btn-sm" onclick="removeCustomQr()">Remove Custom QR</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Plan Modal -->
+  <div class="modal-bg" id="planModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="planModalTitle">Add Plan</h3>
+        <button onclick="closePlanModal()" style="background:none;border:0;font-size:20px;cursor:pointer;">&times;</button>
+      </div>
+      <form id="planForm" class="form-grid" style="grid-template-columns:1fr 1fr;">
+        <input type="hidden" id="pmId" />
+        <div class="fg" style="grid-column:1/-1;"><label>Title</label><input type="text" id="pmTitle" required /></div>
+        <div class="fg"><label>Price (₹)</label><input type="number" id="pmPrice" required /></div>
+        <div class="fg"><label>Daily Income (₹)</label><input type="number" id="pmDaily" required /></div>
+        <div class="fg"><label>Cycle (Days)</label><input type="number" id="pmCycle" required /></div>
+        <div class="fg"><label>Total Income (₹)</label><input type="number" id="pmTotal" required /></div>
+        <div class="fg"><label>Category</label>
+          <select id="pmVip"><option value="no">Daily-income</option><option value="yes">Vip-income</option></select>
+        </div>
+        <div class="fg"><label>Status</label>
+          <select id="pmStatus"><option value="active">Active</option><option value="inactive">Inactive</option></select>
+        </div>
+        <div class="fg" style="grid-column:1/-1;">
+          <label>Plan Image</label>
+          <div style="display:flex;align-items:center;gap:12px;margin-top:4px;flex-wrap:wrap;">
+            <img id="pmPreview" src="/assets/img/logo_a.png" alt="Preview" style="width:72px;height:72px;border-radius:8px;object-fit:cover;border:1px solid #cbd5e1;" />
+            <div style="flex:1;min-width:180px;">
+              <input type="file" id="pmImageFile" accept="image/*" style="margin-bottom:6px;" onchange="previewPlanImage(this)" />
+              <div>
+                <button type="button" class="btn btn-danger btn-sm" onclick="removePlanImage()">Delete / Remove Image</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style="grid-column:1/-1;display:flex;gap:10px;justify-content:flex-end;">
+          <button type="button" class="btn btn-outline" onclick="closePlanModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Plan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- User Balance / Edit Modal -->
+  <div class="modal-bg" id="userModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="userModalTitle">Edit User</h3>
+        <button onclick="closeUserModal()" style="background:none;border:0;font-size:20px;cursor:pointer;">&times;</button>
+      </div>
+      <form id="userForm" class="form-grid" style="grid-template-columns:1fr;">
+        <input type="hidden" id="umId" />
+        <div class="fg"><label>VIP Level</label><input type="text" id="umVip" /></div>
+        <div class="fg"><label>Status</label>
+          <select id="umStatus"><option value="active">Active</option><option value="banned">Banned</option></select>
+        </div>
+        <div class="fg"><label>Balance Adjustment (+ to add, - to deduct)</label><input type="number" step="0.01" id="umDelta" placeholder="e.g. 500 or -100" /></div>
+        <div class="fg"><label>Reason</label><input type="text" id="umReason" placeholder="Admin adjustment" /></div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;">
+          <button type="button" class="btn btn-outline" onclick="closeUserModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Update User</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="adminToast"></div>
+  <script>
+    function toast(msg) {
+      const t = document.getElementById('adminToast');
+      t.textContent = msg;
+      t.style.display = 'block';
+      clearTimeout(t._t);
+      t._t = setTimeout(() => { t.style.display = 'none'; }, 2500);
+    }
+    const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, { headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) }, ...opts });
+      if (res.status === 401) { window.location.href = '/admin/login'; throw new Error('401'); }
+      return res.json();
+    }
+
+    function showSection(name, btn) {
+      document.querySelectorAll('.section').forEach((s) => s.classList.remove('active'));
+      document.getElementById('sec-' + name).classList.add('active');
+      document.querySelectorAll('.sb-item').forEach((b) => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      if (name === 'dashboard') loadStats();
+      if (name === 'users') loadUsers();
+      if (name === 'plans') loadPlans();
+      if (name === 'deposits') loadDeposits();
+      if (name === 'withdrawals') loadWithdrawals();
+      if (name === 'checkins') loadCodes();
+      if (name === 'reports') loadReports();
+      if (name === 'settings') loadSettings();
+    }
+
+    async function adminLogout() {
+      await fetch('/api/admin/logout', { method: 'POST' });
+      window.location.href = '/admin/login';
+    }
+
+    async function loadStats() {
+      const res = await api('/api/admin/stats');
+      if (!res.ok) return;
+      const s = res.stats;
+      document.getElementById('kpiGrid').innerHTML = `
+        <div class="kpi-card"><div class="kpi-lbl">Total Users</div><div class="kpi-val">${s.total_users}</div><div class="kpi-sub">${s.active_users} active</div></div>
+        <div class="kpi-card"><div class="kpi-lbl">Total User Balances</div><div class="kpi-val">${inr(s.total_balance)}</div><div class="kpi-sub">Platform wallet liability</div></div>
+        <div class="kpi-card"><div class="kpi-lbl">Approved Deposits</div><div class="kpi-val" style="color:#16a34a;">${inr(s.approved_deposits_amount)}</div><div class="kpi-sub">${s.approved_deposits_count} orders (${s.pending_deposits_count} pending)</div></div>
+        <div class="kpi-card"><div class="kpi-lbl">Approved Withdrawals</div><div class="kpi-val" style="color:#dc2626;">${inr(s.approved_withdrawals_amount)}</div><div class="kpi-sub">${s.approved_withdrawals_count} payouts (${s.pending_withdrawals_count} pending)</div></div>
+        <div class="kpi-card"><div class="kpi-lbl">Active Investments</div><div class="kpi-val" style="color:#4B0082;">${inr(s.active_investments_amount)}</div><div class="kpi-sub">${s.active_investments_count} active plans</div></div>
+      `;
+    }
+
+    async function runDailyIncome() {
+      const res = await api('/api/admin/credit-daily-income', { method: 'POST' });
+      toast(res.message || res.error);
+      loadStats();
+    }
+
+    let cachedUsers = [];
+    async function loadUsers() {
+      const q = document.getElementById('userSearch').value.trim();
+      const res = await api('/api/admin/users?q=' + encodeURIComponent(q));
+      cachedUsers = res.users || [];
+      document.getElementById('usersTbody').innerHTML = cachedUsers
+        .map(
+          (u) => `
+        <tr>
+          <td>#${u.id}</td>
+          <td>${u.name}</td>
+          <td>${u.phone}<br><small style="color:#64748b;">Code: ${u.referral_code}</small></td>
+          <td>${u.vip_level}</td>
+          <td><strong>${inr(u.balance)}</strong></td>
+          <td>${inr(u.total_recharge)}</td>
+          <td>${inr(u.total_withdraw)}</td>
+          <td><span class="badge badge-${u.status}">${u.status}</span></td>
+          <td><button class="btn btn-outline btn-sm" onclick="openUserModal(${u.id})">Manage</button></td>
+        </tr>`
+        )
+        .join('');
+    }
+
+    function openUserModal(id) {
+      const u = cachedUsers.find((x) => x.id === id);
+      if (!u) return;
+      document.getElementById('umId').value = u.id;
+      document.getElementById('userModalTitle').textContent = `Manage User #${u.id} (${u.phone})`;
+      document.getElementById('umVip').value = u.vip_level;
+      document.getElementById('umStatus').value = u.status;
+      document.getElementById('umDelta').value = '';
+      document.getElementById('umReason').value = '';
+      document.getElementById('userModal').classList.add('open');
+    }
+    function closeUserModal() { document.getElementById('userModal').classList.remove('open'); }
+    document.getElementById('userForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('umId').value;
+      const res = await api('/api/admin/users/' + id, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          vip_level: document.getElementById('umVip').value.trim(),
+          status: document.getElementById('umStatus').value,
+          balance_delta: document.getElementById('umDelta').value,
+          balance_reason: document.getElementById('umReason').value.trim(),
+        }),
+      });
+      toast(res.ok ? 'User updated!' : res.error);
+      closeUserModal();
+      loadUsers();
+    });
+
+    let cachedPlans = [];
+    async function loadPlans() {
+      const res = await api('/api/admin/plans');
+      cachedPlans = res.plans || [];
+      document.getElementById('plansTbody').innerHTML = cachedPlans
+        .map(
+          (p) => `
+        <tr>
+          <td>#${p.id}</td>
+          <td><img src="${p.image_url}" style="width:40px;height:40px;border-radius:6px;object-fit:cover;" /></td>
+          <td><strong>${p.title}</strong></td>
+          <td>${p.is_vip === 'yes' ? 'VIP' : 'Daily'}</td>
+          <td>${inr(p.price)}</td>
+          <td>${inr(p.daily_income)}</td>
+          <td>${p.cycle_days}d</td>
+          <td>${inr(p.total_income)}</td>
+          <td><span class="badge badge-${p.status}">${p.status}</span></td>
+          <td>
+            <button class="btn btn-outline btn-sm" onclick="openPlanModal(${p.id})">Edit</button>
+            <button class="btn btn-danger btn-sm" onclick="deletePlan(${p.id})">Del</button>
+          </td>
+        </tr>`
+        )
+        .join('');
+    }
+
+    let removeImageFlag = false;
+
+    function previewPlanImage(input) {
+      if (input.files && input.files[0]) {
+        removeImageFlag = false;
+        const reader = new FileReader();
+        reader.onload = (e) => { document.getElementById('pmPreview').src = e.target.result; };
+        reader.readAsDataURL(input.files[0]);
+      }
+    }
+
+    function removePlanImage() {
+      removeImageFlag = true;
+      document.getElementById('pmImageFile').value = '';
+      document.getElementById('pmPreview').src = '/assets/img/logo_a.png';
+      toast('Image marked for removal. Click Save Plan to apply.');
+    }
+
+    function openPlanModal(id = null) {
+      const p = id ? cachedPlans.find((x) => x.id === id) : null;
+      removeImageFlag = false;
+      document.getElementById('planModalTitle').textContent = p ? `Edit Plan #${p.id}` : 'Add New Plan';
+      document.getElementById('pmId').value = p ? p.id : '';
+      document.getElementById('pmTitle').value = p ? p.title : '';
+      document.getElementById('pmPrice').value = p ? p.price : '';
+      document.getElementById('pmDaily').value = p ? p.daily_income : '';
+      document.getElementById('pmCycle').value = p ? p.cycle_days : '';
+      document.getElementById('pmTotal').value = p ? p.total_income : '';
+      document.getElementById('pmVip').value = p ? p.is_vip : 'no';
+      document.getElementById('pmStatus').value = p ? p.status : 'active';
+      document.getElementById('pmImageFile').value = '';
+      document.getElementById('pmPreview').src = p ? p.image_url : '/assets/img/logo_a.png';
+      document.getElementById('planModal').classList.add('open');
+    }
+    function closePlanModal() { document.getElementById('planModal').classList.remove('open'); }
+    document.getElementById('planForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('pmId').value;
+      const fd = new FormData();
+      fd.append('title', document.getElementById('pmTitle').value);
+      fd.append('price', document.getElementById('pmPrice').value);
+      fd.append('daily_income', document.getElementById('pmDaily').value);
+      fd.append('cycle_days', document.getElementById('pmCycle').value);
+      fd.append('total_income', document.getElementById('pmTotal').value);
+      fd.append('is_vip', document.getElementById('pmVip').value);
+      fd.append('status', document.getElementById('pmStatus').value);
+      if (removeImageFlag) fd.append('remove_image', '1');
+      const fileInp = document.getElementById('pmImageFile');
+      if (fileInp.files && fileInp.files[0]) {
+        fd.append('image', fileInp.files[0]);
+      }
+
+      const raw = await fetch(id ? `/api/admin/plans/${id}` : '/api/admin/plans', {
+        method: id ? 'PUT' : 'POST',
+        body: fd,
+      });
+      if (raw.status === 401) { window.location.href = '/admin/login'; return; }
+      const res = await raw.json();
+      toast(res.ok ? 'Plan saved!' : res.error);
+      closePlanModal();
+      loadPlans();
+    });
+    async function deletePlan(id) {
+      if (!confirm('Delete or deactivate this plan?')) return;
+      const res = await api('/api/admin/plans/' + id, { method: 'DELETE' });
+      toast(res.message || res.error);
+      loadPlans();
+    }
+
+    async function loadDeposits() {
+      const st = document.getElementById('depFilter').value;
+      const res = await api('/api/admin/deposits?status=' + st);
+      document.getElementById('depositsTbody').innerHTML = (res.deposits || [])
+        .map(
+          (d) => `
+        <tr>
+          <td>#${d.id}</td>
+          <td>${d.user_phone} <small>(#${d.user_id})</small></td>
+          <td><strong>${inr(d.amount)}</strong></td>
+          <td>${d.gateway.toUpperCase()}</td>
+          <td>${d.utr_ref || '-'}</td>
+          <td><span class="badge badge-${d.status}">${d.status}</span></td>
+          <td><small>${d.created_at}</small></td>
+          <td>
+            ${
+              d.status === 'pending'
+                ? `<button class="btn btn-success btn-sm" onclick="actDeposit(${d.id},'approve')">Approve</button>
+                   <button class="btn btn-danger btn-sm" onclick="actDeposit(${d.id},'reject')">Reject</button>`
+                : `<small style="color:#64748b;">${d.admin_note || '-'}</small>`
+            }
+          </td>
+        </tr>`
+        )
+        .join('');
+    }
+    async function actDeposit(id, action) {
+      const res = await api(`/api/admin/deposits/${id}/${action}`, { method: 'POST' });
+      toast(res.message || res.error);
+      loadDeposits();
+    }
+
+    async function loadWithdrawals() {
+      const st = document.getElementById('wdFilter').value;
+      const res = await api('/api/admin/withdrawals?status=' + st);
+      document.getElementById('withdrawalsTbody').innerHTML = (res.withdrawals || [])
+        .map(
+          (w) => `
+        <tr>
+          <td>#${w.id}</td>
+          <td>${w.user_phone} <small>(#${w.user_id})</small></td>
+          <td><strong>${inr(w.amount)}</strong></td>
+          <td>${inr(w.net_amount)}</td>
+          <td><small>${w.realname}<br>${w.bank_account} (${w.ifsc})</small></td>
+          <td><span class="badge badge-${w.status}">${w.status}</span></td>
+          <td><small>${w.created_at}</small></td>
+          <td>
+            ${
+              w.status === 'pending'
+                ? `<button class="btn btn-success btn-sm" onclick="actWithdraw(${w.id},'approve')">Approve</button>
+                   <button class="btn btn-danger btn-sm" onclick="actWithdraw(${w.id},'reject')">Reject</button>`
+                : `<small style="color:#64748b;">${w.admin_note || '-'}</small>`
+            }
+          </td>
+        </tr>`
+        )
+        .join('');
+    }
+    async function actWithdraw(id, action) {
+      const res = await api(`/api/admin/withdrawals/${id}/${action}`, { method: 'POST' });
+      toast(res.message || res.error);
+      loadWithdrawals();
+    }
+
+    async function loadCodes() {
+      const res = await api('/api/admin/checkin-codes');
+      document.getElementById('codesTbody').innerHTML = (res.codes || [])
+        .map(
+          (c) => `
+        <tr>
+          <td>#${c.id}</td>
+          <td><strong>${c.code}</strong></td>
+          <td>${c.fixed_reward ? inr(c.fixed_reward) + ' (Fixed)' : `${inr(c.min_reward)} - ${inr(c.max_reward)}`}</td>
+          <td><span class="badge badge-${c.is_active ? 'active' : 'inactive'}">${c.is_active ? 'Active' : 'Inactive'}</span></td>
+          <td><button class="btn btn-outline btn-sm" onclick="toggleCode(${c.id})">Toggle</button></td>
+        </tr>`
+        )
+        .join('');
+    }
+    document.getElementById('newCodeForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await api('/api/admin/checkin-codes', {
+        method: 'POST',
+        body: JSON.stringify({
+          code: document.getElementById('ccCode').value,
+          min_reward: document.getElementById('ccMin').value,
+          max_reward: document.getElementById('ccMax').value,
+          fixed_reward: document.getElementById('ccFixed').value || null,
+        }),
+      });
+      toast(res.ok ? 'Check-in code created!' : res.error);
+      if (res.ok) { document.getElementById('ccCode').value = ''; loadCodes(); }
+    });
+    async function toggleCode(id) {
+      await api('/api/admin/checkin-codes/' + id, { method: 'PATCH' });
+      loadCodes();
+    }
+
+    async function loadReports() {
+      const from = document.getElementById('repFrom').value;
+      const to = document.getElementById('repTo').value;
+      const res = await api(`/api/admin/reports/summary?from=${from}&to=${to}`);
+      if (!res.ok) return;
+      const s = res.summary;
+      document.getElementById('reportSummaryGrid').innerHTML = `
+        <div class="kpi-card"><div class="kpi-lbl">New Users</div><div class="kpi-val">${s.new_users}</div></div>
+        <div class="kpi-card"><div class="kpi-lbl">Deposits (${s.approved_deposits.cnt})</div><div class="kpi-val" style="color:#16a34a;">${inr(s.approved_deposits.total)}</div></div>
+        <div class="kpi-card"><div class="kpi-lbl">Withdrawals (${s.approved_withdrawals.cnt})</div><div class="kpi-val" style="color:#dc2626;">${inr(s.approved_withdrawals.total)}</div></div>
+        <div class="kpi-card"><div class="kpi-lbl">Plan Sales (${s.plan_sales.cnt})</div><div class="kpi-val" style="color:#4B0082;">${inr(s.plan_sales.total)}</div></div>
+        <div class="kpi-card"><div class="kpi-lbl">Net Cashflow</div><div class="kpi-val">${inr(s.net_cashflow)}</div></div>
+      `;
+      document.getElementById('reportTxTbody').innerHTML = (s.transactions_by_type || [])
+        .map((t) => `<tr><td>${t.type}</td><td>${t.direction}</td><td>${t.cnt}</td><td><strong>${inr(t.total)}</strong></td></tr>`)
+        .join('');
+    }
+
+    async function loadSettings() {
+      const res = await api('/api/admin/settings');
+      if (!res.ok) return;
+      const form = document.getElementById('settingsForm');
+      for (const [k, v] of Object.entries(res.settings)) {
+        if (form.elements[k]) form.elements[k].value = v;
+      }
+      const prev = document.getElementById('qrSettingsPreview');
+      if (res.settings.upi_qr_image) {
+        prev.src = res.settings.upi_qr_image;
+        prev.style.display = 'block';
+      } else {
+        prev.style.display = 'none';
+      }
+    }
+    async function uploadCustomQr() {
+      const fileInp = document.getElementById('qrSettingsFile');
+      if (!fileInp.files || !fileInp.files[0]) return toast('Select a QR image first');
+      const fd = new FormData();
+      fd.append('qr_image', fileInp.files[0]);
+      const res = await fetch('/api/admin/settings/qr', { method: 'POST', body: fd }).then((r) => r.json());
+      toast(res.ok ? 'Custom QR uploaded!' : res.error);
+      loadSettings();
+    }
+    async function removeCustomQr() {
+      const res = await api('/api/admin/settings/qr', { method: 'POST', body: JSON.stringify({ remove_qr: '1' }) });
+      toast(res.ok ? 'Custom QR removed (using dynamic UPI QR).' : res.error);
+      loadSettings();
+    }
+    document.getElementById('settingsForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = {};
+      new FormData(e.target).forEach((v, k) => { body[k] = v; });
+      const res = await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify(body) });
+      toast(res.ok ? 'Settings saved!' : res.error);
+    });
+
+    loadStats();
+  </script>
+</body>
+</html>
