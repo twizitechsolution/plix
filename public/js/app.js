@@ -13,6 +13,11 @@ window.Gritzo = {
   },
 
   async api(url, opts = {}) {
+    if (url === '/api/me' && (!opts.method || opts.method.toUpperCase() === 'GET') && window.__USER_ME__) {
+      const data = window.__USER_ME__;
+      window.__USER_ME__ = null;
+      return { status: 200, ok: true, ...data };
+    }
     const res = await fetch(url, {
       headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
       ...opts,
