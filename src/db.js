@@ -172,10 +172,10 @@ function seedData() {
     telegram_channel: 'https://t.me/+PFpsBOui5eg2ZTQ0',
     telegram_support: 'https://t.me/gritzo000_milk',
     upi_id: '9234502187@mbkns',
-    upi_name: 'Gritzo Pay',
+    upi_name: 'PLIX Pay',
     upi_qr_image: '',
     announcement_text:
-      '🙏 WELCOME TO Gritzo 🙏 Gritzo is offering All Plan Daily Income Daily Withdraw. Become a return partner by investing in Gritzo today and secure your future. Thank you for joining us.',
+      '🙏 WELCOME TO PLIX 🙏 PLIX is offering All Plan Daily Income Daily Withdraw. Become a return partner by investing in PLIX today and secure your future. Thank you for joining us.',
   };
 
   const insertSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
@@ -198,7 +198,7 @@ function seedData() {
     db.prepare(
       `INSERT INTO users (id, name, phone, password_hash, referral_code, vip_level, balance, total_recharge, total_withdraw)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(1060, 'Gritzo Member', '7013893166', hashPassword('123456'), 'LEYTUP', 'VIP0', 0, 0, 0);
+    ).run(1060, 'PLIX Member', '7013893166', hashPassword('123456'), 'LEYTUP', 'VIP0', 0, 0, 0);
   }
 
   // Seed exact 9 plans from reference website
@@ -214,7 +214,7 @@ function seedData() {
         cycle_days: 5,
         total_income: 28000,
         is_vip: 'no',
-        image_url: '/img/1792582093_IMG_5430.jpeg',
+        image_url: '/img/plix-recommended.jpg',
         badge: 'Recommended',
         sort_order: 1,
       },
@@ -226,7 +226,7 @@ function seedData() {
         cycle_days: 55,
         total_income: 15235,
         is_vip: 'no',
-        image_url: '/img/1792580372_IMG_5414.jpeg',
+        image_url: '/img/plix-daily.jpg',
         badge: '',
         sort_order: 2,
       },
@@ -238,7 +238,7 @@ function seedData() {
         cycle_days: 30,
         total_income: 42600,
         is_vip: 'no',
-        image_url: '/img/1792580438_IMG_5414.jpeg',
+        image_url: '/img/plix-daily.jpg',
         badge: '',
         sort_order: 3,
       },
@@ -250,7 +250,7 @@ function seedData() {
         cycle_days: 30,
         total_income: 90000,
         is_vip: 'no',
-        image_url: '/img/1792580541_IMG_5414.jpeg',
+        image_url: '/img/plix-daily.jpg',
         badge: '',
         sort_order: 4,
       },
@@ -262,7 +262,7 @@ function seedData() {
         cycle_days: 15,
         total_income: 270000,
         is_vip: 'no',
-        image_url: '/img/1792580635_IMG_5414.jpeg',
+        image_url: '/img/plix-daily.jpg',
         badge: '',
         sort_order: 5,
       },
@@ -274,7 +274,7 @@ function seedData() {
         cycle_days: 15,
         total_income: 356100,
         is_vip: 'no',
-        image_url: '/img/1792580725_IMG_5414.jpeg',
+        image_url: '/img/plix-daily.jpg',
         badge: '',
         sort_order: 6,
       },
@@ -287,7 +287,7 @@ function seedData() {
         cycle_days: 4,
         total_income: 8800,
         is_vip: 'yes',
-        image_url: '/img/1792581115_IMG_5428.jpeg',
+        image_url: '/img/plix-vip.jpg',
         badge: 'VIP',
         sort_order: 1,
       },
@@ -299,7 +299,7 @@ function seedData() {
         cycle_days: 2,
         total_income: 15000,
         is_vip: 'yes',
-        image_url: '/img/1792581248_IMG_5428.jpeg',
+        image_url: '/img/plix-vip.jpg',
         badge: 'VIP',
         sort_order: 2,
       },
@@ -311,7 +311,7 @@ function seedData() {
         cycle_days: 1,
         total_income: 20000,
         is_vip: 'yes',
-        image_url: '/img/1792581353_IMG_5428.jpeg',
+        image_url: '/img/plix-vip.jpg',
         badge: 'VIP',
         sort_order: 3,
       },
