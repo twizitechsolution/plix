@@ -393,17 +393,35 @@
   <!-- Official Announcement Modal -->
   <div class="modal-overlay" id="noticeModal">
     <div class="popupBox">
-      <div class="popup-head">
-        <span><i class="fa-solid fa-bullhorn"></i> Official Announcement</span>
+      <div class="notice-hero-head">
+        <div class="notice-brand">
+          <img src="/assets/img/logo_a.png" alt="PLIX" />
+          <div>
+            <div class="notice-title">Official Announcement</div>
+            <div class="notice-sub">Verified PLIX Partner Update</div>
+          </div>
+        </div>
         <button type="button" class="popup-close" onclick="closeNotice()">&times;</button>
       </div>
       <div class="popup-body">
-        <p id="noticeText" style="margin-bottom:10px;">
-          🙏 WELCOME TO PLIX 🙏 Gritzo is offering All Plan Daily Income Daily Withdraw. Become a return partner by investing in PLIX today and secure your future. Thank you for joining us.
-        </p>
-        <p>✅ Minimum Withdrawal: 250Rs.</p>
-        <p>✅ Minimum Investment: 300Rs.</p>
-        <p>✅ Commission Structure: 50%-3%-2%.</p>
+        <div class="notice-welcome-box">
+          <strong>WELCOME TO PLIX</strong>
+          <span id="noticeText">PLIX is offering All Plan Daily Income Daily Withdraw. Become a return partner by investing in PLIX today and secure your future. Thank you for joining us.</span>
+        </div>
+        <div class="notice-highlights">
+          <div class="notice-row">
+            <span class="notice-row-left"><i class="fa-solid fa-wallet"></i> Minimum Withdrawal</span>
+            <span class="notice-pill">250Rs.</span>
+          </div>
+          <div class="notice-row">
+            <span class="notice-row-left"><i class="fa-solid fa-seedling"></i> Minimum Investment</span>
+            <span class="notice-pill">300Rs.</span>
+          </div>
+          <div class="notice-row">
+            <span class="notice-row-left"><i class="fa-solid fa-users"></i> Commission Structure</span>
+            <span class="notice-pill">50% - 3% - 2%</span>
+          </div>
+        </div>
       </div>
       <div class="popup-actions">
         <button type="button" class="popup-btn telegram" id="noticeTgBtn">
