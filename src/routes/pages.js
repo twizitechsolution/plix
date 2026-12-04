@@ -165,34 +165,44 @@ router.get('/app/profit', requireUserPage, (req, res) => {
   let rows;
   if (tab === 'recharge') {
     rows = db
-      .prepare('SELECT id, amount, gateway, status, created_at FROM deposits WHERE user_id = ? ORDER BY id DESC')
+      .prepare('SELECT id, amount, gateway, utr_ref, status, admin_note, created_at FROM deposits WHERE user_id = ? ORDER BY id DESC')
       .all(req.user.id)
       .map((d) => ({
         id: d.id,
         type: 'recharge',
         direction: 'credit',
         amount: d.amount,
+        gateway: d.gateway,
+        utr_ref: d.utr_ref || '',
         status: d.status,
-        description: `Recharge via ${d.gateway.toUpperCase()} (${d.status})`,
+        admin_note: d.admin_note || '',
+        description: `Wallet Recharge via ${d.gateway.toUpperCase()}`,
         created_at: d.created_at,
       }));
   } else if (tab === 'withdraw') {
     rows = db
-      .prepare('SELECT id, amount, net_amount, status, created_at FROM withdrawals WHERE user_id = ? ORDER BY id DESC')
+      .prepare('SELECT id, amount, fee, net_amount, realname, bank_account, ifsc, status, admin_note, created_at FROM withdrawals WHERE user_id = ? ORDER BY id DESC')
       .all(req.user.id)
       .map((w) => ({
         id: w.id,
         type: 'withdraw',
         direction: 'debit',
         amount: w.amount,
+        fee: w.fee,
+        net_amount: w.net_amount,
+        realname: w.realname,
+        bank_account: w.bank_account,
+        ifsc: w.ifsc,
         status: w.status,
-        description: `Withdrawal ₹${w.net_amount.toFixed(2)} (${w.status})`,
+        admin_note: w.admin_note || '',
+        description: `Bank Withdrawal (${w.realname})`,
         created_at: w.created_at,
       }));
   } else {
     rows = db
       .prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 100')
-      .all(req.user.id);
+      .all(req.user.id)
+      .map((t) => ({ ...t, status: 'approved' }));
   }
   sendView(res, 'profit.html', req, { tab, records: rows });
 });
