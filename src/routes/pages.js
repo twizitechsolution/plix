@@ -195,7 +195,7 @@ router.get('/app/profit', requireUserPage, (req, res) => {
         ifsc: w.ifsc,
         status: w.status,
         admin_note: w.admin_note || '',
-        description: `Bank Withdrawal (${w.realname})`,
+        description: 'Bank Withdrawal via IMPS/NEFT',
         created_at: w.created_at,
       }));
   } else {

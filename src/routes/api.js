@@ -255,16 +255,16 @@ router.post('/plans/buy', requireUserApi, (req, res) => {
   }
 
   const freshUser = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
-  if (freshUser.balance < plan.price) {
+  if (freshUser.total_recharge < plan.price) {
     return res.status(400).json({
       ok: false,
-      error: `Insufficient balance (₹${freshUser.balance.toFixed(2)}). Please recharge ₹${(plan.price - freshUser.balance).toFixed(2)} more.`,
+      error: `Insufficient recharge wallet (₹${freshUser.total_recharge.toFixed(2)}). Please deposit ₹${(plan.price - freshUser.total_recharge).toFixed(2)} more.`,
     });
   }
 
   db.exec('BEGIN');
   try {
-    db.prepare('UPDATE users SET balance = balance - ? WHERE id = ?').run(plan.price, freshUser.id);
+    db.prepare('UPDATE users SET total_recharge = total_recharge - ? WHERE id = ?').run(plan.price, freshUser.id);
     if (plan.is_vip === 'yes' && freshUser.vip_level === 'VIP0') {
       db.prepare("UPDATE users SET vip_level = 'VIP1' WHERE id = ?").run(freshUser.id);
     }
@@ -273,7 +273,7 @@ router.post('/plans/buy', requireUserApi, (req, res) => {
        VALUES (?, ?, ?, ?, ?, ?)`
     ).run(freshUser.id, plan.id, plan.title, plan.price, plan.daily_income, plan.cycle_days);
 
-    recordTransaction(freshUser.id, 'plan_buy', 'all', plan.price, 'debit', `Purchased ${plan.title}`);
+    recordTransaction(freshUser.id, 'plan_buy', 'all', plan.price, 'debit', `Purchased ${plan.title} (Recharge Wallet)`);
     distributeCommissions(freshUser.id, plan.price, plan.title);
     db.exec('COMMIT');
   } catch (err) {
@@ -281,11 +281,12 @@ router.post('/plans/buy', requireUserApi, (req, res) => {
     return res.status(500).json({ ok: false, error: 'Failed to process purchase.' });
   }
 
-  const updated = db.prepare('SELECT balance, vip_level FROM users WHERE id = ?').get(freshUser.id);
+  const updated = db.prepare('SELECT balance, total_recharge, vip_level FROM users WHERE id = ?').get(freshUser.id);
   res.json({
     ok: true,
     message: `Successfully purchased ${plan.title}!`,
     balance: updated.balance,
+    total_recharge: updated.total_recharge,
     vip_level: updated.vip_level,
   });
 });
@@ -656,7 +657,7 @@ router.get('/profit', requireUserApi, (req, res) => {
         ifsc: w.ifsc,
         status: w.status,
         admin_note: w.admin_note || '',
-        description: `Bank Withdrawal (${w.realname})`,
+        description: 'Bank Withdrawal via IMPS/NEFT',
         created_at: w.created_at,
       }));
   } else {

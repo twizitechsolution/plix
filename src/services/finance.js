@@ -117,7 +117,9 @@ function creditDueDailyIncome(userId = null, options = {}) {
 function getTeamData(userId) {
   const l1 = db
     .prepare(
-      'SELECT id, name, phone, vip_level, total_recharge, created_at FROM users WHERE referred_by = ? ORDER BY id DESC'
+      `SELECT u.id, u.name, u.phone, u.vip_level, u.created_at,
+              COALESCE((SELECT SUM(d.amount) FROM deposits d WHERE d.user_id = u.id AND d.status = 'approved'), 0) AS total_recharge
+       FROM users u WHERE u.referred_by = ? ORDER BY u.id DESC`
     )
     .all(userId);
 

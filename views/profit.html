@@ -191,16 +191,11 @@
           if (r.type === 'withdraw' && r.net_amount !== undefined) {
             const feeVal = Number(r.fee || 0);
             const feePct = r.amount > 0 ? Math.round((feeVal / r.amount) * 100) : 0;
-            const maskedAcct = r.bank_account && r.bank_account.length > 4 ? '****' + r.bank_account.slice(-4) : (r.bank_account || '');
             detailsHtml = `
               <div class="rec-details">
                 <div class="rd-item"><span>Requested</span><strong>${Gritzo.formatINR(r.amount)}</strong></div>
                 <div class="rd-item"><span>Fee (${feePct}%)</span><strong class="red">-${Gritzo.formatINR(feeVal)}</strong></div>
                 <div class="rd-item"><span>Credited</span><strong class="green">${Gritzo.formatINR(r.net_amount)}</strong></div>
-                <div class="rec-meta-line">
-                  <span><i class="fa-solid fa-building-columns"></i> ${r.realname || ''} (${maskedAcct} &bull; ${r.ifsc || ''})</span>
-                  ${r.admin_note ? `<span>Note: ${r.admin_note}</span>` : ''}
-                </div>
               </div>`;
           } else if (r.type === 'recharge' && r.gateway) {
             detailsHtml = `

@@ -289,8 +289,7 @@ router.post('/deposits/:id/approve', requireAdminApi, (req, res) => {
     db.prepare(
       "UPDATE deposits SET status = 'approved', admin_note = ?, processed_at = CURRENT_TIMESTAMP WHERE id = ?"
     ).run(note, id);
-    db.prepare('UPDATE users SET balance = balance + ?, total_recharge = total_recharge + ? WHERE id = ?').run(
-      dep.amount,
+    db.prepare('UPDATE users SET total_recharge = total_recharge + ? WHERE id = ?').run(
       dep.amount,
       dep.user_id
     );
