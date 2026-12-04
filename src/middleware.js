@@ -42,7 +42,7 @@ function requireUserApi(req, res, next) {
 }
 
 function getSessionAdmin(req) {
-  const token = req.cookies?.gritzo_admin_session;
+  const token = req.cookies?.plix_admin_session || req.cookies?.gritzo_admin_session;
   if (!token) return null;
 
   const session = db
