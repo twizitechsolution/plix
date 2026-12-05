@@ -307,7 +307,8 @@ router.post('/recharge', requireUserApi, async (req, res) => {
     .prepare("INSERT INTO deposits (user_id, amount, gateway, utr_ref, status) VALUES (?, ?, ?, ?, 'pending')")
     .run(req.user.id, amount, gateway, utrRef);
   const depositId = Number(info.lastInsertRowid);
-  const mchOrderNo = `PLIX${depositId}_${Date.now().toString().slice(-6)}`;
+  const randHex = crypto.randomBytes(4).toString('hex').toUpperCase();
+  const mchOrderNo = `PLIX${depositId}_${randHex}`;
   db.prepare('UPDATE deposits SET mch_order_no = ? WHERE id = ?').run(mchOrderNo, depositId);
 
   const watchpayEnabled = getSetting('watchpay_enabled', '1') === '1';
@@ -319,7 +320,7 @@ router.post('/recharge', requireUserApi, async (req, res) => {
       const proto = isLocal ? 'http' : 'https';
       const baseOrigin = configuredBase || `${proto}://${host}`;
       const notifyUrl = `${baseOrigin}/api/pay/watchpay/notify`;
-      const pageUrl = `${baseOrigin}/app/pay/success`;
+      const pageUrl = `${baseOrigin}/app/pay/return/${mchOrderNo}`;
 
       const wp = await createPayinOrder({
         mchOrderNo,

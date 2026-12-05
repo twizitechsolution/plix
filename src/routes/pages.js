@@ -2,6 +2,7 @@ const express = require('express');
 const path = require('node:path');
 const fs = require('node:fs');
 const { db, getAllSettings } = require('../db');
+const { generateToken } = require('../auth');
 const { getSessionUser, requireUserPage, getSessionAdmin, requireAdminPage } = require('../middleware');
 const { getTeamData, getMissionStatus } = require('../services/finance');
 
@@ -124,6 +125,43 @@ router.get('/app/recharge', requireUserPage, (req, res) => sendView(res, 'rechar
 router.get('/app/pay', requireUserPage, (req, res) => sendView(res, 'pay.html', req));
 router.all('/app/pay/success', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.sendFile(path.join(VIEWS_DIR, 'pay_success.html'));
+});
+
+router.all('/app/pay/return/:mchOrderNo', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const mchOrderNo = String(req.params.mchOrderNo || '').trim();
+  const existingUser = getSessionUser(req);
+
+  if (!existingUser && mchOrderNo) {
+    const dep = db.prepare('SELECT user_id, created_at FROM deposits WHERE mch_order_no = ?').get(mchOrderNo);
+    if (dep) {
+      const createdMs = new Date(dep.created_at.replace(' ', 'T') + 'Z').getTime();
+      const within30Min = !Number.isNaN(createdMs) && Date.now() - createdMs <= 30 * 60 * 1000;
+      const user = within30Min
+        ? db.prepare("SELECT id FROM users WHERE id = ? AND status = 'active'").get(dep.user_id)
+        : null;
+      if (user) {
+        const token = generateToken();
+        const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+          .toISOString()
+          .slice(0, 19)
+          .replace('T', ' ');
+        db.prepare("INSERT INTO sessions (token, principal_id, role, expires_at) VALUES (?, ?, 'user', ?)").run(
+          token,
+          user.id,
+          expiresAt
+        );
+        res.cookie('gritzo_session', token, {
+          httpOnly: true,
+          sameSite: 'lax',
+          maxAge: 7 * 24 * 60 * 60 * 1000,
+          path: '/',
+        });
+      }
+    }
+  }
+
   res.sendFile(path.join(VIEWS_DIR, 'pay_success.html'));
 });
 router.get('/app/withdrawal', requireUserPage, (req, res) => sendView(res, 'withdrawal.html', req));
