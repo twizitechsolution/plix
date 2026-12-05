@@ -275,46 +275,18 @@ router.get('/deposits', requireAdminApi, (req, res) => {
   res.json({ ok: true, deposits: rows });
 });
 
-router.post('/deposits/:id/approve', requireAdminApi, (req, res) => {
-  const id = parseInt(req.params.id, 10);
-  const dep = db.prepare('SELECT * FROM deposits WHERE id = ?').get(id);
-  if (!dep) return res.status(404).json({ ok: false, error: 'Deposit not found.' });
-  if (dep.status !== 'pending') {
-    return res.status(400).json({ ok: false, error: `Deposit already ${dep.status}.` });
-  }
-
-  const note = String(req.body?.note || 'Approved by admin').trim();
-  db.exec('BEGIN');
-  try {
-    db.prepare(
-      "UPDATE deposits SET status = 'approved', admin_note = ?, processed_at = CURRENT_TIMESTAMP WHERE id = ?"
-    ).run(note, id);
-    db.prepare('UPDATE users SET total_recharge = total_recharge + ? WHERE id = ?').run(
-      dep.amount,
-      dep.user_id
-    );
-    recordTransaction(dep.user_id, 'recharge', 'recharge', dep.amount, 'credit', `Recharge Approved (#${id})`);
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    return res.status(500).json({ ok: false, error: 'Failed to approve deposit.' });
-  }
-  res.json({ ok: true, message: `Deposit #${id} approved and ₹${dep.amount} credited.` });
+router.post('/deposits/:id/approve', requireAdminApi, (_req, res) => {
+  res.status(403).json({
+    ok: false,
+    error: 'Manual deposit approval is disabled. Deposits are verified automatically by the payment gateway.',
+  });
 });
 
-router.post('/deposits/:id/reject', requireAdminApi, (req, res) => {
-  const id = parseInt(req.params.id, 10);
-  const dep = db.prepare('SELECT * FROM deposits WHERE id = ?').get(id);
-  if (!dep) return res.status(404).json({ ok: false, error: 'Deposit not found.' });
-  if (dep.status !== 'pending') {
-    return res.status(400).json({ ok: false, error: `Deposit already ${dep.status}.` });
-  }
-  const note = String(req.body?.note || 'Rejected by admin').trim();
-  db.prepare("UPDATE deposits SET status = 'rejected', admin_note = ?, processed_at = CURRENT_TIMESTAMP WHERE id = ?").run(
-    note,
-    id
-  );
-  res.json({ ok: true, message: `Deposit #${id} rejected.` });
+router.post('/deposits/:id/reject', requireAdminApi, (_req, res) => {
+  res.status(403).json({
+    ok: false,
+    error: 'Manual deposit rejection is disabled. Deposits are verified automatically by the payment gateway.',
+  });
 });
 
 // Withdrawals

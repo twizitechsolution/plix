@@ -197,7 +197,7 @@
       <div class="panel">
         <table>
           <thead>
-            <tr><th>ID</th><th>User</th><th>Amount</th><th>Gateway</th><th>UTR/Ref</th><th>Status</th><th>Date</th><th>Actions</th></tr>
+            <tr><th>ID</th><th>User</th><th>Amount</th><th>Gateway</th><th>Gateway Ref / Order No</th><th>Status</th><th>Date</th><th>Note</th></tr>
           </thead>
           <tbody id="depositsTbody"></tbody>
         </table>
@@ -593,22 +593,10 @@
           <td>${d.utr_ref || d.gateway_order_no || '-'}<br><small style="color:#64748b;">${d.mch_order_no || ''}</small></td>
           <td><span class="badge badge-${d.status}">${d.status}</span></td>
           <td><small>${d.created_at}</small></td>
-          <td>
-            ${
-              d.status === 'pending'
-                ? `<button class="btn btn-success btn-sm" onclick="actDeposit(${d.id},'approve')">Approve</button>
-                   <button class="btn btn-danger btn-sm" onclick="actDeposit(${d.id},'reject')">Reject</button>`
-                : `<small style="color:#64748b;">${d.admin_note || '-'}</small>`
-            }
-          </td>
+          <td><small style="color:#64748b;">${d.admin_note || (d.status === 'pending' ? 'Awaiting gateway callback' : '-')}</small></td>
         </tr>`
         )
         .join('');
-    }
-    async function actDeposit(id, action) {
-      const res = await api(`/api/admin/deposits/${id}/${action}`, { method: 'POST' });
-      toast(res.message || res.error);
-      loadDeposits();
     }
 
     async function loadWithdrawals() {

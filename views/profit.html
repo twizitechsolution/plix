@@ -242,11 +242,27 @@
         const pd = window.__PAGE_DATA__;
         window.__PAGE_DATA__ = null;
         renderRecords(tab, pd.records);
+        if (tab === 'recharge' && (pd.records || []).some((r) => r.status === 'pending')) {
+          clearTimeout(window._rechPollTimer);
+          window._rechPollTimer = setTimeout(() => {
+            const active = document.querySelector('.seg-tab.active')?.dataset.tab;
+            if (active === 'recharge') switchTab('recharge');
+          }, 3000);
+        }
         return;
       }
 
       const res = await Gritzo.api('/api/profit?tab=' + encodeURIComponent(tab));
-      renderRecords(tab, res.ok ? res.records : []);
+      const recs = res.ok ? res.records : [];
+      renderRecords(tab, recs);
+
+      if (tab === 'recharge' && recs.some((r) => r.status === 'pending')) {
+        clearTimeout(window._rechPollTimer);
+        window._rechPollTimer = setTimeout(() => {
+          const active = document.querySelector('.seg-tab.active')?.dataset.tab;
+          if (active === 'recharge') switchTab('recharge');
+        }, 3000);
+      }
     }
 
     switchTab(['all', 'recharge', 'withdraw'].includes(urlTab) ? urlTab : 'all');
