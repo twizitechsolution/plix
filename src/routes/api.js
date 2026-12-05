@@ -237,6 +237,15 @@ router.post('/plans/buy', requireUserApi, (req, res) => {
     return res.status(404).json({ ok: false, error: 'Plan not found or inactive.' });
   }
 
+  const freshUser = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  if (freshUser.total_recharge < plan.price) {
+    return res.status(400).json({
+      ok: false,
+      code: 'INSUFFICIENT_RECHARGE',
+      error: `Insufficient recharge wallet (₹${freshUser.total_recharge.toFixed(2)}). Please deposit ₹${(plan.price - freshUser.total_recharge).toFixed(2)} more.`,
+    });
+  }
+
   const isRecommendedPlan = plan.badge === 'Recommended' || /recommended/i.test(plan.title);
   const hasRecommended =
     db
@@ -252,14 +261,6 @@ router.post('/plans/buy', requireUserApi, (req, res) => {
       ok: false,
       code: 'RECOMMENDED_REQUIRED',
       error: 'You must buy the Recommended plan first before purchasing any other plan.',
-    });
-  }
-
-  const freshUser = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
-  if (freshUser.total_recharge < plan.price) {
-    return res.status(400).json({
-      ok: false,
-      error: `Insufficient recharge wallet (₹${freshUser.total_recharge.toFixed(2)}). Please deposit ₹${(plan.price - freshUser.total_recharge).toFixed(2)} more.`,
     });
   }
 

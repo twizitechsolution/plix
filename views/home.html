@@ -577,11 +577,6 @@
     function openBuyModal(id) {
       const p = allPlans.find((x) => x.id === id);
       if (!p) return;
-      const isRecommended = p.badge === 'Recommended' || /recommended/i.test(p.title);
-      if (!hasRecommended && !isRecommended) {
-        Gritzo.toast('You must buy the Recommended plan first!', 2600);
-        return;
-      }
       document.getElementById('buyProductId').value = p.id;
       document.getElementById('buyPlanName').textContent = p.title;
       document.getElementById('buyPlanPrice').textContent = Gritzo.formatINR(p.price);
