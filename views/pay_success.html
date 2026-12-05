@@ -4,6 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Payment Successful | PLIX</title>
+  <script>
+    (function () {
+      if (window.top && window.top !== window.self) {
+        try {
+          window.top.location.replace(window.location.href);
+        } catch (_e1) {
+          try { window.top.location.href = window.location.href; } catch (_e2) {}
+        }
+      }
+    })();
+  </script>
   <link rel="icon" href="/assets/img/logo_a.png" />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
@@ -93,16 +104,30 @@
         <i class="fa-solid fa-spinner fa-spin"></i>
         <span>Redirecting to Transaction History in <span id="sec">2</span>s...</span>
       </div>
-      <a href="/app/profit?tab=recharge" class="go-btn">View Transaction History</a>
+      <a href="/app/profit?tab=recharge" target="_top" class="go-btn">View Transaction History</a>
     </div>
   </div>
   <script>
+    const inIframe = (() => {
+      try { return window.top && window.top !== window.self; } catch (_e) { return true; }
+    })();
+    const targetUrl = '/app/profit?tab=recharge';
     let left = 2;
     const t = setInterval(() => {
       left -= 1;
       if (left <= 0) {
         clearInterval(t);
-        window.location.replace('/app/profit?tab=recharge');
+        if (inIframe) {
+          try {
+            window.top.location.replace(window.location.origin + targetUrl);
+            return;
+          } catch (_e) {
+            const pill = document.querySelector('.redir-pill');
+            if (pill) pill.innerHTML = '<i class="fa-solid fa-hand-pointer"></i><span>Tap below to open Transaction History</span>';
+            return;
+          }
+        }
+        window.location.replace(targetUrl);
       } else {
         document.getElementById('sec').textContent = left;
       }
