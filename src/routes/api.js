@@ -314,10 +314,12 @@ router.post('/recharge', requireUserApi, async (req, res) => {
   if (watchpayEnabled) {
     try {
       const configuredBase = String(getSetting('site_base_url', '')).trim().replace(/\/+$/, '');
-      const proto = req.get('x-forwarded-proto') || req.protocol;
-      const baseOrigin = configuredBase || `${proto}://${req.get('host')}`;
+      const host = req.get('host') || 'localhost:3000';
+      const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host);
+      const proto = isLocal ? 'http' : 'https';
+      const baseOrigin = configuredBase || `${proto}://${host}`;
       const notifyUrl = `${baseOrigin}/api/pay/watchpay/notify`;
-      const pageUrl = `${baseOrigin}/app/profit`;
+      const pageUrl = `${baseOrigin}/app/pay/success`;
 
       const wp = await createPayinOrder({
         mchOrderNo,

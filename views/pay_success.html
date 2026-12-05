@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Payment Successful | PLIX</title>
+  <link rel="icon" href="/assets/img/logo_a.png" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" href="/assets/css/common.css" />
+  <style>
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 18px;
+      text-align: center;
+    }
+    .success-card {
+      width: 100%;
+      background: #fff;
+      border-radius: 20px;
+      padding: 32px 20px;
+      border: 1px solid #F3E2E7;
+      box-shadow: 0 10px 30px rgba(92, 10, 40, 0.08);
+    }
+    .check-circle {
+      width: 78px;
+      height: 78px;
+      border-radius: 50%;
+      background: #DCFCE7;
+      color: #15803D;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 38px;
+      margin: 0 auto 18px;
+      box-shadow: 0 0 0 10px #ECFDF5;
+      animation: popScale 0.35s ease;
+    }
+    @keyframes popScale {
+      from { transform: scale(0.7); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+    h1 {
+      font-size: 22px;
+      font-weight: 800;
+      color: #1F0F16;
+      margin-bottom: 8px;
+    }
+    p {
+      font-size: 13.5px;
+      color: #7C5C68;
+      line-height: 1.55;
+      margin-bottom: 20px;
+    }
+    .redir-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #FFF1F2;
+      border: 1px solid #FECDD3;
+      color: #9E1946;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 700;
+      margin-bottom: 18px;
+    }
+    .go-btn {
+      display: block;
+      width: 100%;
+      height: 46px;
+      line-height: 46px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #5C0A28, #9E1946);
+      color: #fff;
+      font-size: 14.5px;
+      font-weight: 700;
+      text-decoration: none;
+      box-shadow: 0 6px 16px rgba(158, 25, 70, 0.25);
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div class="success-card">
+      <div class="check-circle"><i class="fa-solid fa-check"></i></div>
+      <h1>Payment Successful!</h1>
+      <p>Your recharge payment has been submitted. Your Recharge Wallet and transaction history will update automatically.</p>
+      <div class="redir-pill">
+        <i class="fa-solid fa-spinner fa-spin"></i>
+        <span>Redirecting to Transaction History in <span id="sec">2</span>s...</span>
+      </div>
+      <a href="/app/profit?tab=recharge" class="go-btn">View Transaction History</a>
+    </div>
+  </div>
+  <script>
+    let left = 2;
+    const t = setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        clearInterval(t);
+        window.location.replace('/app/profit?tab=recharge');
+      } else {
+        document.getElementById('sec').textContent = left;
+      }
+    }, 1000);
+  </script>
+</body>
+</html>

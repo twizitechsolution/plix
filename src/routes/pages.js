@@ -122,6 +122,10 @@ router.get('/app/home', requireUserPage, (req, res) => {
 });
 router.get('/app/recharge', requireUserPage, (req, res) => sendView(res, 'recharge.html', req));
 router.get('/app/pay', requireUserPage, (req, res) => sendView(res, 'pay.html', req));
+router.all('/app/pay/success', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.sendFile(path.join(VIEWS_DIR, 'pay_success.html'));
+});
 router.get('/app/withdrawal', requireUserPage, (req, res) => sendView(res, 'withdrawal.html', req));
 router.get('/app/add', requireUserPage, (req, res) => sendView(res, 'add.html', req));
 router.get('/app/check', requireUserPage, (req, res) => sendView(res, 'check.html', req));
