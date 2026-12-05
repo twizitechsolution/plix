@@ -80,6 +80,8 @@ function initSchema() {
       amount REAL NOT NULL,
       gateway TEXT NOT NULL DEFAULT 'pay_a',
       utr_ref TEXT DEFAULT '',
+      mch_order_no TEXT DEFAULT '',
+      gateway_order_no TEXT DEFAULT '',
       status TEXT NOT NULL DEFAULT 'pending',
       admin_note TEXT DEFAULT '',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -154,6 +156,15 @@ function initSchema() {
       value TEXT NOT NULL
     );
   `);
+
+  // Safe migrations for existing SQLite databases
+  const depCols = db.prepare('PRAGMA table_info(deposits)').all().map((c) => c.name);
+  if (!depCols.includes('mch_order_no')) {
+    db.exec("ALTER TABLE deposits ADD COLUMN mch_order_no TEXT DEFAULT ''");
+  }
+  if (!depCols.includes('gateway_order_no')) {
+    db.exec("ALTER TABLE deposits ADD COLUMN gateway_order_no TEXT DEFAULT ''");
+  }
 }
 
 function seedData() {
@@ -174,6 +185,12 @@ function seedData() {
     upi_id: '9234502187@mbkns',
     upi_name: 'PLIX Pay',
     upi_qr_image: '',
+    watchpay_enabled: '1',
+    watchpay_base_url: 'https://interface.sskking.com',
+    watchpay_mch_id: '222887002',
+    watchpay_payin_key: '8979d78b437948f18c14628ff1ad5f41',
+    watchpay_pay_type: '101',
+    site_base_url: '',
     announcement_text:
       '🙏 WELCOME TO PLIX 🙏 PLIX is offering All Plan Daily Income Daily Withdraw. Become a return partner by investing in PLIX today and secure your future. Thank you for joining us.',
   };

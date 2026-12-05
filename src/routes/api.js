@@ -12,6 +12,7 @@ const {
   getTodayDateStr,
   getMissionStatus,
 } = require('../services/finance');
+const { createPayinOrder, verifySign } = require('../services/watchpay');
 
 const router = express.Router();
 
@@ -292,11 +293,11 @@ router.post('/plans/buy', requireUserApi, (req, res) => {
 });
 
 // Recharge / Deposit request
-router.post('/recharge', requireUserApi, (req, res) => {
+router.post('/recharge', requireUserApi, async (req, res) => {
   const amount = parseFloat(req.body?.amo || req.body?.amount);
   const gateway = String(req.body?.gateway || 'pay_a').trim();
   const utrRef = String(req.body?.utr_ref || '').trim();
-  const minInv = parseFloat(getSetting('min_investment', '295'));
+  const minInv = parseFloat(getSetting('min_investment', '300'));
 
   if (Number.isNaN(amount) || amount < minInv) {
     return res.status(400).json({ ok: false, error: `Minimum recharge amount is ₹${minInv}.` });
@@ -305,13 +306,98 @@ router.post('/recharge', requireUserApi, (req, res) => {
   const info = db
     .prepare("INSERT INTO deposits (user_id, amount, gateway, utr_ref, status) VALUES (?, ?, ?, ?, 'pending')")
     .run(req.user.id, amount, gateway, utrRef);
+  const depositId = Number(info.lastInsertRowid);
+  const mchOrderNo = `PLIX${depositId}_${Date.now().toString().slice(-6)}`;
+  db.prepare('UPDATE deposits SET mch_order_no = ? WHERE id = ?').run(mchOrderNo, depositId);
+
+  const watchpayEnabled = getSetting('watchpay_enabled', '1') === '1';
+  if (watchpayEnabled) {
+    try {
+      const configuredBase = String(getSetting('site_base_url', '')).trim().replace(/\/+$/, '');
+      const proto = req.get('x-forwarded-proto') || req.protocol;
+      const baseOrigin = configuredBase || `${proto}://${req.get('host')}`;
+      const notifyUrl = `${baseOrigin}/api/pay/watchpay/notify`;
+      const pageUrl = `${baseOrigin}/app/profit`;
+
+      const wp = await createPayinOrder({
+        mchOrderNo,
+        amount,
+        notifyUrl,
+        pageUrl,
+        goodsName: 'PLIX Wallet Recharge',
+      });
+
+      db.prepare("UPDATE deposits SET gateway = 'watchpay', gateway_order_no = ? WHERE id = ?").run(
+        wp.orderNo,
+        depositId
+      );
+
+      return res.json({
+        ok: true,
+        deposit_id: depositId,
+        mch_order_no: mchOrderNo,
+        redirect: wp.payInfo,
+        message: 'Redirecting to WatchPay...',
+      });
+    } catch (err) {
+      db.prepare("UPDATE deposits SET status = 'rejected', admin_note = ? WHERE id = ?").run(
+        String(err.message || 'WatchPay error').slice(0, 200),
+        depositId
+      );
+      return res.status(400).json({ ok: false, error: err.message || 'Payment gateway error.' });
+    }
+  }
 
   res.json({
     ok: true,
-    deposit_id: info.lastInsertRowid,
-    redirect: `/app/pay?order_id=${info.lastInsertRowid}`,
-    message: `Recharge order #${info.lastInsertRowid} created.`,
+    deposit_id: depositId,
+    redirect: `/app/pay?order_id=${depositId}`,
+    message: `Recharge order #${depositId} created.`,
   });
+});
+
+// WatchPay Async Payin Callback (Webhook)
+router.post('/pay/watchpay/notify', (req, res) => {
+  const payload = req.body || {};
+  const payinKey = String(getSetting('watchpay_payin_key', '8979d78b437948f18c14628ff1ad5f41')).trim();
+
+  if (!verifySign(payload, payinKey)) {
+    return res.status(400).type('text/plain').send('invalid sign');
+  }
+
+  const mchOrderNo = String(payload.mchOrderNo || '').trim();
+  const dep = db.prepare('SELECT * FROM deposits WHERE mch_order_no = ?').get(mchOrderNo);
+  if (!dep) {
+    return res.status(404).type('text/plain').send('order not found');
+  }
+
+  if (String(payload.tradeResult) === '1' && dep.status === 'pending') {
+    const creditAmt = parseFloat(payload.amount) || dep.amount;
+    const orderNo = String(payload.orderNo || '').trim();
+
+    db.exec('BEGIN');
+    try {
+      db.prepare(
+        "UPDATE deposits SET status = 'approved', utr_ref = ?, gateway_order_no = ?, admin_note = 'Auto-approved via WatchPay', processed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'"
+      ).run(orderNo || dep.utr_ref, orderNo || dep.gateway_order_no, dep.id);
+
+      db.prepare('UPDATE users SET total_recharge = total_recharge + ? WHERE id = ?').run(creditAmt, dep.user_id);
+      recordTransaction(
+        dep.user_id,
+        'recharge',
+        'recharge',
+        creditAmt,
+        'credit',
+        `WatchPay Recharge Approved (#${dep.id})`
+      );
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      return res.status(500).type('text/plain').send('fail');
+    }
+  }
+
+  return res.status(200).type('text/plain').send('success');
 });
 
 // Dedicated Pay Page Data & QR

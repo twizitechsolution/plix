@@ -288,8 +288,14 @@
           <div class="fg"><label>Level 3 Commission (%)</label><input type="number" name="comm_l3_pct" /></div>
           <div class="fg"><label>Telegram Channel URL</label><input type="text" name="telegram_channel" /></div>
           <div class="fg"><label>Telegram Support URL</label><input type="text" name="telegram_support" /></div>
-          <div class="fg"><label>UPI ID (for Recharge)</label><input type="text" name="upi_id" placeholder="e.g. 9234502187@mbkns" /></div>
+          <div class="fg"><label>UPI ID (for Manual Recharge)</label><input type="text" name="upi_id" placeholder="e.g. 9234502187@mbkns" /></div>
           <div class="fg"><label>UPI Payee Name</label><input type="text" name="upi_name" placeholder="PLIX Pay" /></div>
+          <div class="fg"><label>WatchPay Auto Gateway (1=On, 0=Manual)</label><input type="number" name="watchpay_enabled" min="0" max="1" /></div>
+          <div class="fg"><label>WatchPay Base URL</label><input type="text" name="watchpay_base_url" placeholder="https://interface.sskking.com" /></div>
+          <div class="fg"><label>WatchPay Merchant ID (mch_id)</label><input type="text" name="watchpay_mch_id" placeholder="222887002" /></div>
+          <div class="fg"><label>WatchPay Payin Key</label><input type="text" name="watchpay_payin_key" /></div>
+          <div class="fg"><label>WatchPay Pay Type (101=Paytm, 102=UPI)</label><input type="text" name="watchpay_pay_type" placeholder="101" /></div>
+          <div class="fg"><label>Site Base URL (Optional Webhook Override)</label><input type="text" name="site_base_url" placeholder="https://yourdomain.com" /></div>
           <div class="fg" style="grid-column:1/-1;"><label>Announcement Text</label><textarea name="announcement_text" rows="3"></textarea></div>
           <div style="grid-column:1/-1;"><button type="submit" class="btn btn-primary">Save All Settings</button></div>
         </form>
@@ -584,7 +590,7 @@
           <td>${d.user_phone} <small>(#${d.user_id})</small></td>
           <td><strong>${inr(d.amount)}</strong></td>
           <td>${d.gateway.toUpperCase()}</td>
-          <td>${d.utr_ref || '-'}</td>
+          <td>${d.utr_ref || d.gateway_order_no || '-'}<br><small style="color:#64748b;">${d.mch_order_no || ''}</small></td>
           <td><span class="badge badge-${d.status}">${d.status}</span></td>
           <td><small>${d.created_at}</small></td>
           <td>
