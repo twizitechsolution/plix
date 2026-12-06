@@ -148,7 +148,7 @@
       const commBal = Number(res.user.commission_balance || 0);
       const commLine = document.getElementById('commBalLine');
       if (commBal > 0) {
-        commLine.textContent = `Direct Level Income (No VIP needed): ${Gritzo.formatINR(commBal)}`;
+        commLine.textContent = `Direct Withdrawable (No VIP needed): ${Gritzo.formatINR(commBal)}`;
         commLine.style.display = 'block';
       } else {
         commLine.style.display = 'none';

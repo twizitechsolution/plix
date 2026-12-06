@@ -147,7 +147,17 @@ router.patch('/users/:id', requireAdminApi, async (req, res) => {
   if (balance_delta !== undefined && balance_delta !== null && balance_delta !== '') {
     const delta = parseFloat(balance_delta);
     if (!Number.isNaN(delta) && delta !== 0) {
-      await db.run('UPDATE users SET balance = GREATEST(0, balance + ?) WHERE id = ?', [delta, userId]);
+      if (delta > 0) {
+        await db.run(
+          'UPDATE users SET balance = balance + ?, commission_balance = commission_balance + ? WHERE id = ?',
+          [delta, delta, userId]
+        );
+      } else {
+        await db.run(
+          'UPDATE users SET balance = GREATEST(0, balance + ?), commission_balance = LEAST(GREATEST(0, balance + ?), GREATEST(0, commission_balance + ?)) WHERE id = ?',
+          [delta, delta, delta, userId]
+        );
+      }
       await recordTransaction(
         userId,
         'admin_adjust',
@@ -159,7 +169,7 @@ router.patch('/users/:id', requireAdminApi, async (req, res) => {
     }
   }
   const updated = await db.get(
-    'SELECT id, name, phone, plain_password, referral_code, vip_level, balance, total_recharge, total_withdraw, status, created_at FROM users WHERE id = ?',
+    'SELECT id, name, phone, plain_password, referral_code, vip_level, balance, commission_balance, total_recharge, total_withdraw, status, created_at FROM users WHERE id = ?',
     [userId]
   );
   res.json({ ok: true, user: updated });
@@ -182,7 +192,7 @@ router.post('/users/:id/reset-password', requireAdminApi, async (req, res) => {
 router.get('/users/:id/details', requireAdminApi, async (req, res) => {
   const userId = parseInt(req.params.id, 10);
   const user = await db.get(
-    `SELECT id, name, phone, plain_password, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
+    `SELECT id, name, phone, plain_password, referral_code, referred_by, vip_level, balance, commission_balance, total_recharge, total_withdraw, status, created_at
      FROM users WHERE id = ?`,
     [userId]
   );
@@ -260,6 +270,15 @@ router.get('/users/:id/details', requireAdminApi, async (req, res) => {
       transactions.filter((t) => t.type === 'commission'),
       (t) => t.amount
     ),
+    total_admin_credited: sumBy(
+      transactions.filter((t) => t.type === 'admin_adjust' && t.direction === 'credit'),
+      (t) => t.amount
+    ),
+    total_admin_deducted: sumBy(
+      transactions.filter((t) => t.type === 'admin_adjust' && t.direction === 'debit'),
+      (t) => t.amount
+    ),
+    admin_adjust_count: transactions.filter((t) => t.type === 'admin_adjust').length,
   };
 
   const team_summary = {

@@ -577,9 +577,48 @@
     }
     function setUdTeamLevel(level, btn) {
       udTeamLevel = level;
-      document.querySelectorAll('#userDetailsModal .ud-level-pill').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('#ud-pane-team .ud-level-pill').forEach((b) => b.classList.remove('active'));
       if (btn) btn.classList.add('active');
       renderUdTeamRows();
+    }
+    let udWalletFilter = 'all';
+    function setUdWalletFilter(mode, btn) {
+      udWalletFilter = mode;
+      document.querySelectorAll('#ud-pane-wallet .ud-level-pill').forEach((b) => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      renderUdWalletRows();
+    }
+    function renderUdWalletRows() {
+      if (!activeUserDetails) return;
+      const q = (document.getElementById('udWalletSearch')?.value || '').trim().toLowerCase();
+      const filtered = (activeUserDetails.transactions || []).filter((t) => {
+        if (udWalletFilter === 'admin' && t.type !== 'admin_adjust') return false;
+        if (udWalletFilter === 'credit' && t.direction !== 'credit') return false;
+        if (udWalletFilter === 'debit' && t.direction !== 'debit') return false;
+        if (!q) return true;
+        return (
+          String(t.id).includes(q) ||
+          String(t.type || '').toLowerCase().includes(q) ||
+          String(t.description || '').toLowerCase().includes(q) ||
+          String(t.created_at || '').toLowerCase().includes(q)
+        );
+      });
+      const tbody = document.getElementById('udWalletTbody');
+      if (!tbody) return;
+      tbody.innerHTML = filtered.length
+        ? filtered
+            .map(
+              (t) => `
+          <tr>
+            <td>#${t.id}</td>
+            <td><span class="badge badge-${t.type === 'admin_adjust' ? 'pending' : t.direction === 'credit' ? 'active' : 'rejected'}">${esc(t.type)}</span></td>
+            <td><strong style="color:${t.direction === 'credit' ? '#166534' : '#991b1b'};">${t.direction === 'credit' ? '+' : '-'}${inr(t.amount)}</strong></td>
+            <td>${esc(t.description)}</td>
+            <td><small>${esc(t.created_at)}</small></td>
+          </tr>`
+            )
+            .join('')
+        : '<tr><td colspan="5" style="text-align:center;color:#64748b;">No wallet log entries found.</td></tr>';
     }
     function renderUdTeamRows() {
       if (!activeUserDetails) return;
@@ -625,6 +664,7 @@
       }
       activeUserDetails = res;
       udTeamLevel = 'all';
+      udWalletFilter = 'all';
       const u = res.user;
       const s = res.summary || {};
       const ts = res.team_summary || {};
@@ -653,6 +693,7 @@
 
         <div class="ud-tabs">
           <button type="button" class="ud-tab active" onclick="switchUdTab('team', this)">Team / Downline (${ts.total_count || 0})</button>
+          <button type="button" class="ud-tab" onclick="switchUdTab('wallet', this)">Wallet Log (${(res.transactions || []).length})</button>
           <button type="button" class="ud-tab" onclick="switchUdTab('plans', this)">Purchased Plans (${(res.plans || []).length})</button>
           <button type="button" class="ud-tab" onclick="switchUdTab('deposits', this)">Deposits (${(res.deposits || []).length})</button>
           <button type="button" class="ud-tab" onclick="switchUdTab('withdrawals', this)">Withdrawals (${(res.withdrawals || []).length})</button>
@@ -673,6 +714,30 @@
             <table>
               <thead><tr><th>ID</th><th>Name</th><th>Phone / Code</th><th>Level</th><th>Approved Deposit</th><th>Plans</th><th>Status</th><th>Joined</th></tr></thead>
               <tbody id="udTeamTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="ud-pane-wallet" class="ud-pane">
+          <div class="ud-meta-grid" style="margin-bottom:12px;">
+            <div class="ud-meta-item"><small>Admin Added (+)</small><strong style="color:#166534;">+${inr(s.total_admin_credited || 0)}</strong></div>
+            <div class="ud-meta-item"><small>Admin Deducted (-)</small><strong style="color:#991b1b;">-${inr(s.total_admin_deducted || 0)}</strong></div>
+            <div class="ud-meta-item"><small>Admin Adjustments</small><strong>${s.admin_adjust_count || 0} time(s)</strong></div>
+            <div class="ud-meta-item"><small>Direct Withdrawable (No VIP)</small><strong>${inr(u.commission_balance || 0)}</strong></div>
+          </div>
+          <div class="ud-team-bar">
+            <div class="ud-level-pills">
+              <button type="button" class="ud-level-pill active" onclick="setUdWalletFilter('all', this)">All (${(res.transactions || []).length})</button>
+              <button type="button" class="ud-level-pill" onclick="setUdWalletFilter('admin', this)">Admin Added / Deducted (${s.admin_adjust_count || 0})</button>
+              <button type="button" class="ud-level-pill" onclick="setUdWalletFilter('credit', this)">Credits (+)</button>
+              <button type="button" class="ud-level-pill" onclick="setUdWalletFilter('debit', this)">Debits (-)</button>
+            </div>
+            <input type="text" class="search-box" id="udWalletSearch" placeholder="Search wallet log..." oninput="renderUdWalletRows()" style="min-width:200px;" />
+          </div>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>ID</th><th>Type</th><th>Amount</th><th>Reason / Description</th><th>Date &amp; Time</th></tr></thead>
+              <tbody id="udWalletTbody"></tbody>
             </table>
           </div>
         </div>
@@ -776,6 +841,7 @@
         </div>
       `;
       renderUdTeamRows();
+      renderUdWalletRows();
     }
 
     let cachedPlans = [];

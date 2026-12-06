@@ -91,6 +91,20 @@ async function initSchema() {
   if (!wdCommCol) {
     await db.run('ALTER TABLE withdrawals ADD COLUMN from_commission DOUBLE NOT NULL DEFAULT 0 AFTER net_amount');
   }
+
+  const adminBackfill = await db.get("SELECT value FROM settings WHERE `key` = 'backfilled_admin_direct_withdraw'");
+  if (!adminBackfill) {
+    await db.run(
+      `UPDATE users u
+       SET u.commission_balance = LEAST(
+         u.balance,
+         u.commission_balance + COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.user_id = u.id AND t.type = 'admin_adjust' AND t.direction = 'credit'), 0)
+       )`
+    );
+    await db.run(
+      "INSERT INTO settings (`key`, value) VALUES ('backfilled_admin_direct_withdraw', '1') ON DUPLICATE KEY UPDATE value = '1'"
+    );
+  }
 }
 
 async function seedData() {
