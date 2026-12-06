@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
   <title>Admin Login | PLIX Management</title>
   <link rel="icon" href="/assets/img/logo_a.png" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -74,7 +75,7 @@
       const btn = document.getElementById('loginBtn');
       btn.disabled = true;
       try {
-        const res = await fetch('/api/admin/login', {
+        const res = await fetch('/api/piksa-manage-area/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -89,7 +90,7 @@
           btn.disabled = false;
           return;
         }
-        window.location.href = data.redirect || '/admin';
+        window.location.href = data.redirect || '/piksa-manage-area';
       } catch {
         errBox.textContent = 'Network error';
         errBox.style.display = 'block';

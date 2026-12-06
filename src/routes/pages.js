@@ -8,7 +8,7 @@ const { getTeamData, getMissionStatus } = require('../services/finance');
 
 const router = express.Router();
 const VIEWS_DIR = path.join(__dirname, '..', '..', 'views');
-const ADMIN_DIR = path.join(__dirname, '..', '..', 'public', 'admin');
+const ADMIN_DIR = path.join(__dirname, '..', '..', 'views', 'admin');
 
 function maskPhone(phone) {
   const s = String(phone || '');
@@ -260,13 +260,15 @@ router.get('/app/logout', async (req, res) => {
   res.redirect('/h5/pages/reset/login');
 });
 
-// Admin Panel pages (separate login URL)
-router.get('/admin/login', async (req, res) => {
-  if (await getSessionAdmin(req)) return res.redirect('/admin');
+// Admin Panel pages (hidden URL + noindex)
+router.get('/piksa-manage-area/login', async (req, res) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  if (await getSessionAdmin(req)) return res.redirect('/piksa-manage-area');
   res.sendFile(path.join(ADMIN_DIR, 'login.html'));
 });
 
-router.get(['/admin', '/admin/'], requireAdminPage, (_req, res) => {
+router.get(['/piksa-manage-area', '/piksa-manage-area/'], requireAdminPage, (_req, res) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
   res.sendFile(path.join(ADMIN_DIR, 'index.html'));
 });
 

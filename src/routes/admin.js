@@ -50,14 +50,14 @@ router.post('/login', async (req, res) => {
     maxAge: 24 * 60 * 60 * 1000,
     path: '/',
   });
-  res.json({ ok: true, redirect: '/admin' });
+  res.json({ ok: true, redirect: '/piksa-manage-area' });
 });
 
 router.post('/logout', async (req, res) => {
   const token = req.cookies?.plix_admin_session;
   if (token) await db.run('DELETE FROM sessions WHERE token = ?', [token]);
   res.clearCookie('plix_admin_session', { path: '/' });
-  res.json({ ok: true, redirect: '/admin/login' });
+  res.json({ ok: true, redirect: '/piksa-manage-area/login' });
 });
 
 router.get('/me', requireAdminApi, (req, res) => {

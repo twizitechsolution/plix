@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
   <title>Admin Panel | PLIX</title>
   <link rel="icon" href="/assets/img/logo_a.png" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -285,10 +286,10 @@
       <div class="topbar">
         <h2>Financial Reports &amp; CSV Export</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <a class="btn btn-outline" href="/api/admin/reports/export?type=users"><i class="fa-solid fa-download"></i> Users CSV</a>
-          <a class="btn btn-outline" href="/api/admin/reports/export?type=deposits"><i class="fa-solid fa-download"></i> Deposits CSV</a>
-          <a class="btn btn-outline" href="/api/admin/reports/export?type=withdrawals"><i class="fa-solid fa-download"></i> Withdrawals CSV</a>
-          <a class="btn btn-outline" href="/api/admin/reports/export?type=transactions"><i class="fa-solid fa-download"></i> Transactions CSV</a>
+          <a class="btn btn-outline" href="/api/piksa-manage-area/reports/export?type=users"><i class="fa-solid fa-download"></i> Users CSV</a>
+          <a class="btn btn-outline" href="/api/piksa-manage-area/reports/export?type=deposits"><i class="fa-solid fa-download"></i> Deposits CSV</a>
+          <a class="btn btn-outline" href="/api/piksa-manage-area/reports/export?type=withdrawals"><i class="fa-solid fa-download"></i> Withdrawals CSV</a>
+          <a class="btn btn-outline" href="/api/piksa-manage-area/reports/export?type=transactions"><i class="fa-solid fa-download"></i> Transactions CSV</a>
         </div>
       </div>
       <div class="panel">
@@ -436,7 +437,7 @@
 
     async function api(url, opts = {}) {
       const res = await fetch(url, { headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) }, ...opts });
-      if (res.status === 401) { window.location.href = '/admin/login'; throw new Error('401'); }
+      if (res.status === 401) { window.location.href = '/piksa-manage-area/login'; throw new Error('401'); }
       return res.json();
     }
 
@@ -456,12 +457,12 @@
     }
 
     async function adminLogout() {
-      await fetch('/api/admin/logout', { method: 'POST' });
-      window.location.href = '/admin/login';
+      await fetch('/api/piksa-manage-area/logout', { method: 'POST' });
+      window.location.href = '/piksa-manage-area/login';
     }
 
     async function loadStats() {
-      const res = await api('/api/admin/stats');
+      const res = await api('/api/piksa-manage-area/stats');
       if (!res.ok) return;
       const s = res.stats;
       document.getElementById('kpiGrid').innerHTML = `
@@ -474,7 +475,7 @@
     }
 
     async function runDailyIncome() {
-      const res = await api('/api/admin/credit-daily-income', { method: 'POST' });
+      const res = await api('/api/piksa-manage-area/credit-daily-income', { method: 'POST' });
       toast(res.message || res.error);
       loadStats();
     }
@@ -490,7 +491,7 @@
     }
     async function loadUsers() {
       const q = document.getElementById('userSearch').value.trim();
-      const res = await api('/api/admin/users?q=' + encodeURIComponent(q));
+      const res = await api('/api/piksa-manage-area/users?q=' + encodeURIComponent(q));
       cachedUsers = res.users || [];
       document.getElementById('usersTbody').innerHTML = cachedUsers
         .map(
@@ -533,7 +534,7 @@
       e.preventDefault();
       const id = document.getElementById('umId').value;
       const newPass = document.getElementById('umNewPassword').value.trim();
-      const res = await api('/api/admin/users/' + id, {
+      const res = await api('/api/piksa-manage-area/users/' + id, {
         method: 'PATCH',
         body: JSON.stringify({
           vip_level: document.getElementById('umVip').value.trim(),
@@ -547,7 +548,7 @@
         return;
       }
       if (newPass) {
-        const pRes = await api('/api/admin/users/' + id + '/reset-password', {
+        const pRes = await api('/api/piksa-manage-area/users/' + id + '/reset-password', {
           method: 'POST',
           body: JSON.stringify({ new_password: newPass }),
         });
@@ -617,7 +618,7 @@
       document.getElementById('udTitle').textContent = `User #${id} — Complete Profile & History`;
       document.getElementById('udBody').innerHTML = '<p style="padding:16px;color:#64748b;">Loading complete data...</p>';
       document.getElementById('userDetailsModal').classList.add('open');
-      const res = await api('/api/admin/users/' + id + '/details');
+      const res = await api('/api/piksa-manage-area/users/' + id + '/details');
       if (!res.ok) {
         document.getElementById('udBody').innerHTML = `<p style="color:#991b1b;">${esc(res.error || 'Failed to load user details.')}</p>`;
         return;
@@ -779,7 +780,7 @@
 
     let cachedPlans = [];
     async function loadPlans() {
-      const res = await api('/api/admin/plans');
+      const res = await api('/api/piksa-manage-area/plans');
       cachedPlans = res.plans || [];
       document.getElementById('plansTbody').innerHTML = cachedPlans
         .map(
@@ -855,11 +856,11 @@
         fd.append('image', fileInp.files[0]);
       }
 
-      const raw = await fetch(id ? `/api/admin/plans/${id}` : '/api/admin/plans', {
+      const raw = await fetch(id ? `/api/piksa-manage-area/plans/${id}` : '/api/piksa-manage-area/plans', {
         method: id ? 'PUT' : 'POST',
         body: fd,
       });
-      if (raw.status === 401) { window.location.href = '/admin/login'; return; }
+      if (raw.status === 401) { window.location.href = '/piksa-manage-area/login'; return; }
       const res = await raw.json();
       toast(res.ok ? 'Plan saved!' : res.error);
       closePlanModal();
@@ -867,14 +868,14 @@
     });
     async function deletePlan(id) {
       if (!confirm('Delete or deactivate this plan?')) return;
-      const res = await api('/api/admin/plans/' + id, { method: 'DELETE' });
+      const res = await api('/api/piksa-manage-area/plans/' + id, { method: 'DELETE' });
       toast(res.message || res.error);
       loadPlans();
     }
 
     async function loadDeposits() {
       const st = document.getElementById('depFilter').value;
-      const res = await api('/api/admin/deposits?status=' + st);
+      const res = await api('/api/piksa-manage-area/deposits?status=' + st);
       document.getElementById('depositsTbody').innerHTML = (res.deposits || [])
         .map(
           (d) => `
@@ -894,7 +895,7 @@
 
     async function loadWithdrawals() {
       const st = document.getElementById('wdFilter').value;
-      const res = await api('/api/admin/withdrawals?status=' + st);
+      const res = await api('/api/piksa-manage-area/withdrawals?status=' + st);
       document.getElementById('withdrawalsTbody').innerHTML = (res.withdrawals || [])
         .map(
           (w) => `
@@ -919,13 +920,13 @@
         .join('');
     }
     async function actWithdraw(id, action) {
-      const res = await api(`/api/admin/withdrawals/${id}/${action}`, { method: 'POST' });
+      const res = await api(`/api/piksa-manage-area/withdrawals/${id}/${action}`, { method: 'POST' });
       toast(res.message || res.error);
       loadWithdrawals();
     }
 
     async function loadCodes() {
-      const res = await api('/api/admin/checkin-codes');
+      const res = await api('/api/piksa-manage-area/checkin-codes');
       document.getElementById('codesTbody').innerHTML = (res.codes || [])
         .map(
           (c) => `
@@ -941,7 +942,7 @@
     }
     document.getElementById('newCodeForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const res = await api('/api/admin/checkin-codes', {
+      const res = await api('/api/piksa-manage-area/checkin-codes', {
         method: 'POST',
         body: JSON.stringify({
           code: document.getElementById('ccCode').value,
@@ -954,14 +955,14 @@
       if (res.ok) { document.getElementById('ccCode').value = ''; loadCodes(); }
     });
     async function toggleCode(id) {
-      await api('/api/admin/checkin-codes/' + id, { method: 'PATCH' });
+      await api('/api/piksa-manage-area/checkin-codes/' + id, { method: 'PATCH' });
       loadCodes();
     }
 
     async function loadReports() {
       const from = document.getElementById('repFrom').value;
       const to = document.getElementById('repTo').value;
-      const res = await api(`/api/admin/reports/summary?from=${from}&to=${to}`);
+      const res = await api(`/api/piksa-manage-area/reports/summary?from=${from}&to=${to}`);
       if (!res.ok) return;
       const s = res.summary;
       document.getElementById('reportSummaryGrid').innerHTML = `
@@ -977,7 +978,7 @@
     }
 
     async function loadSettings() {
-      const res = await api('/api/admin/settings');
+      const res = await api('/api/piksa-manage-area/settings');
       if (!res.ok) return;
       const form = document.getElementById('settingsForm');
       function to12hDisplay(val, fallback) {
@@ -1013,12 +1014,12 @@
       if (!fileInp.files || !fileInp.files[0]) return toast('Select a QR image first');
       const fd = new FormData();
       fd.append('qr_image', fileInp.files[0]);
-      const res = await fetch('/api/admin/settings/qr', { method: 'POST', body: fd }).then((r) => r.json());
+      const res = await fetch('/api/piksa-manage-area/settings/qr', { method: 'POST', body: fd }).then((r) => r.json());
       toast(res.ok ? 'Custom QR uploaded!' : res.error);
       loadSettings();
     }
     async function removeCustomQr() {
-      const res = await api('/api/admin/settings/qr', { method: 'POST', body: JSON.stringify({ remove_qr: '1' }) });
+      const res = await api('/api/piksa-manage-area/settings/qr', { method: 'POST', body: JSON.stringify({ remove_qr: '1' }) });
       toast(res.ok ? 'Custom QR removed (using dynamic UPI QR).' : res.error);
       loadSettings();
     }
@@ -1026,7 +1027,7 @@
       e.preventDefault();
       const body = {};
       new FormData(e.target).forEach((v, k) => { body[k] = v; });
-      const res = await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify(body) });
+      const res = await api('/api/piksa-manage-area/settings', { method: 'PUT', body: JSON.stringify(body) });
       toast(res.ok ? 'Settings saved!' : res.error);
     });
 

@@ -22,7 +22,10 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 // API routes
 app.use('/api', apiRoutes);
-app.use('/api/admin', adminRoutes);
+app.use('/api/piksa-manage-area', (_req, res, next) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  next();
+}, adminRoutes);
 
 // HTML Page routes
 app.use('/', pageRoutes);
@@ -55,7 +58,7 @@ async function startServer() {
   app.listen(PORT, () => {
     console.log(`PLIX server running at http://localhost:${PORT} (MySQL)`);
     console.log(`User App Login: http://localhost:${PORT}/h5/pages/reset/login`);
-    console.log(`Admin Panel Login: http://localhost:${PORT}/admin/login`);
+    console.log(`Admin Panel Login: http://localhost:${PORT}/piksa-manage-area/login`);
   });
 }
 
