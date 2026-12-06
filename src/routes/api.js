@@ -130,10 +130,10 @@ router.post('/auth/register', (req, res) => {
   const myCode = generateReferralCode(db);
   const result = db
     .prepare(
-      `INSERT INTO users (name, phone, password_hash, referral_code, referred_by, vip_level, balance)
-       VALUES (?, ?, ?, ?, ?, 'VIP0', 0)`
+      `INSERT INTO users (name, phone, password_hash, plain_password, referral_code, referred_by, vip_level, balance)
+       VALUES (?, ?, ?, ?, ?, ?, 'VIP0', 0)`
     )
-    .run(cleanName, cleanPhone, hashPassword(password), myCode, referredBy);
+    .run(cleanName, cleanPhone, hashPassword(password), String(password), myCode, referredBy);
 
   const userId = result.lastInsertRowid;
   const token = generateToken();

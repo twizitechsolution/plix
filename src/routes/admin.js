@@ -116,7 +116,7 @@ router.get('/users', requireAdminApi, (req, res) => {
     const like = `%${q}%`;
     users = db
       .prepare(
-        `SELECT id, name, phone, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
+        `SELECT id, name, phone, plain_password, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
          FROM users WHERE phone LIKE ? OR name LIKE ? OR CAST(id AS TEXT) = ? OR referral_code LIKE ?
          ORDER BY id DESC LIMIT 200`
       )
@@ -124,7 +124,7 @@ router.get('/users', requireAdminApi, (req, res) => {
   } else {
     users = db
       .prepare(
-        `SELECT id, name, phone, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
+        `SELECT id, name, phone, plain_password, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
          FROM users ORDER BY id DESC LIMIT 200`
       )
       .all();
@@ -163,7 +163,7 @@ router.patch('/users/:id', requireAdminApi, (req, res) => {
   }
   const updated = db
     .prepare(
-      'SELECT id, name, phone, referral_code, vip_level, balance, total_recharge, total_withdraw, status, created_at FROM users WHERE id = ?'
+      'SELECT id, name, phone, plain_password, referral_code, vip_level, balance, total_recharge, total_withdraw, status, created_at FROM users WHERE id = ?'
     )
     .get(userId);
   res.json({ ok: true, user: updated });
@@ -175,8 +175,126 @@ router.post('/users/:id/reset-password', requireAdminApi, (req, res) => {
   if (newPass.length < 4) {
     return res.status(400).json({ ok: false, error: 'Password must be at least 4 characters.' });
   }
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPass), userId);
+  db.prepare('UPDATE users SET password_hash = ?, plain_password = ? WHERE id = ?').run(
+    hashPassword(newPass),
+    newPass,
+    userId
+  );
   res.json({ ok: true, message: 'Password updated.' });
+});
+
+router.get('/users/:id/details', requireAdminApi, (req, res) => {
+  const userId = parseInt(req.params.id, 10);
+  const user = db
+    .prepare(
+      `SELECT id, name, phone, plain_password, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
+       FROM users WHERE id = ?`
+    )
+    .get(userId);
+  if (!user) return res.status(404).json({ ok: false, error: 'User not found.' });
+
+  const upline = user.referred_by
+    ? db.prepare('SELECT id, name, phone, referral_code FROM users WHERE id = ?').get(user.referred_by)
+    : null;
+
+  const plans = db.prepare('SELECT * FROM user_plans WHERE user_id = ? ORDER BY id DESC').all(userId);
+  const deposits = db
+    .prepare(
+      `SELECT id, amount, gateway, utr_ref, mch_order_no, gateway_order_no, status, admin_note, created_at, processed_at
+       FROM deposits WHERE user_id = ? ORDER BY id DESC`
+    )
+    .all(userId);
+  const withdrawals = db
+    .prepare(
+      `SELECT id, amount, fee, net_amount, realname, bank_account, ifsc, status, admin_note, created_at, processed_at
+       FROM withdrawals WHERE user_id = ? ORDER BY id DESC`
+    )
+    .all(userId);
+  const checkins = db
+    .prepare('SELECT id, code, reward, created_at FROM checkins WHERE user_id = ? ORDER BY id DESC')
+    .all(userId);
+  const transactions = db
+    .prepare(
+      `SELECT id, type, category, amount, direction, description, created_at
+       FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 200`
+    )
+    .all(userId);
+
+  const fetchDownline = (parentIds, level) => {
+    if (!parentIds.length) return [];
+    const ph = parentIds.map(() => '?').join(',');
+    return db
+      .prepare(
+        `SELECT u.id, u.name, u.phone, u.referral_code, u.referred_by, u.vip_level, u.status, u.created_at,
+                ? AS level,
+                COALESCE((SELECT SUM(d.amount) FROM deposits d WHERE d.user_id = u.id AND d.status = 'approved'), 0) AS approved_deposit,
+                COALESCE((SELECT COUNT(*) FROM deposits d WHERE d.user_id = u.id AND d.status = 'approved'), 0) AS deposit_count,
+                COALESCE((SELECT COUNT(*) FROM user_plans up WHERE up.user_id = u.id), 0) AS plans_count,
+                COALESCE((SELECT SUM(up.amount) FROM user_plans up WHERE up.user_id = u.id), 0) AS total_invested
+         FROM users u
+         WHERE u.referred_by IN (${ph})
+         ORDER BY u.id DESC`
+      )
+      .all(level, ...parentIds);
+  };
+
+  const l1 = fetchDownline([userId], 1);
+  const l2 = fetchDownline(l1.map((u) => u.id), 2);
+  const l3 = fetchDownline(l2.map((u) => u.id), 3);
+  const team = [...l1, ...l2, ...l3];
+
+  const sumBy = (arr, fn) => arr.reduce((acc, item) => acc + (Number(fn(item)) || 0), 0);
+  const approvedDeposits = deposits.filter((d) => d.status === 'approved');
+  const approvedWithdrawals = withdrawals.filter((w) => w.status === 'approved');
+  const pendingWithdrawals = withdrawals.filter((w) => w.status === 'pending');
+  const activePlans = plans.filter((p) => p.status === 'active');
+
+  const summary = {
+    total_approved_deposits: sumBy(approvedDeposits, (d) => d.amount),
+    approved_deposits_count: approvedDeposits.length,
+    total_withdrawals_approved: sumBy(approvedWithdrawals, (w) => w.amount),
+    total_withdrawals_pending: sumBy(pendingWithdrawals, (w) => w.amount),
+    active_plans_count: activePlans.length,
+    total_plans_count: plans.length,
+    total_plans_invested: sumBy(plans, (p) => p.amount),
+    active_daily_income: sumBy(activePlans, (p) => p.daily_income),
+    total_plan_earned: sumBy(plans, (p) => p.total_earned),
+    total_checkin_count: checkins.length,
+    total_checkin_reward: sumBy(checkins, (c) => c.reward),
+    total_daily_income_credited: sumBy(
+      transactions.filter((t) => t.type === 'daily_income'),
+      (t) => t.amount
+    ),
+    total_commission_earned: sumBy(
+      transactions.filter((t) => t.type === 'commission'),
+      (t) => t.amount
+    ),
+  };
+
+  const team_summary = {
+    l1_count: l1.length,
+    l1_deposit: sumBy(l1, (u) => u.approved_deposit),
+    l2_count: l2.length,
+    l2_deposit: sumBy(l2, (u) => u.approved_deposit),
+    l3_count: l3.length,
+    l3_deposit: sumBy(l3, (u) => u.approved_deposit),
+    total_count: team.length,
+    total_deposit: sumBy(team, (u) => u.approved_deposit),
+  };
+
+  res.json({
+    ok: true,
+    user,
+    upline,
+    summary,
+    plans,
+    deposits,
+    withdrawals,
+    checkins,
+    transactions,
+    team,
+    team_summary,
+  });
 });
 
 // Plans

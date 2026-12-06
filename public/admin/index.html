@@ -83,7 +83,42 @@
     }
     .modal-bg.open { display: flex; }
     .modal-card { width: 100%; max-width: 500px; background: #fff; border-radius: 14px; padding: 20px; max-height: 90vh; overflow-y: auto; }
+    .modal-card.modal-wide { max-width: 1020px; }
     .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .action-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+    .ud-pass-pill {
+      display: inline-block; background: #f1f5f9; color: #0f172a; border: 1px solid #e2e8f0;
+      padding: 2px 8px; border-radius: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+    }
+    .ud-meta-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px;
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; margin-bottom: 14px;
+    }
+    .ud-meta-item small { display: block; font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: 600; }
+    .ud-meta-item strong { font-size: 13.5px; color: #0f172a; word-break: break-word; }
+    .ud-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .ud-kpi { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; }
+    .ud-kpi small { display: block; font-size: 11px; color: #64748b; font-weight: 600; }
+    .ud-kpi strong { display: block; font-size: 17px; color: #5C0A28; margin-top: 3px; }
+    .ud-kpi span { font-size: 11px; color: #475569; }
+    .ud-tabs { display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px; margin-bottom: 14px; }
+    .ud-tab {
+      border: 1px solid #cbd5e1; background: #fff; color: #334155; padding: 7px 12px; border-radius: 8px;
+      font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .ud-tab.active { background: #9E1946; color: #fff; border-color: #9E1946; }
+    .ud-pane { display: none; }
+    .ud-pane.active { display: block; }
+    .ud-team-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .ud-level-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .ud-level-pill {
+      border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; padding: 6px 11px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .ud-level-pill.active { background: #5C0A28; color: #fff; border-color: #5C0A28; }
+    .badge-l1 { background: #dbeafe; color: #1e40af; }
+    .badge-l2 { background: #ede9fe; color: #5b21b6; }
+    .badge-l3 { background: #fef3c7; color: #92400e; }
     #adminToast {
       position: fixed; bottom: 24px; right: 24px; background: #5C0A28; color: #fff;
       padding: 12px 18px; border-radius: 10px; font-size: 13px; font-weight: 500;
@@ -160,7 +195,7 @@
       <div class="panel">
         <table>
           <thead>
-            <tr><th>ID</th><th>Name</th><th>Phone</th><th>VIP</th><th>Balance</th><th>Recharge</th><th>Withdraw</th><th>Status</th><th>Actions</th></tr>
+            <tr><th>ID</th><th>Name</th><th>Phone</th><th>Password</th><th>VIP</th><th>Balance</th><th>Recharge</th><th>Withdraw</th><th>Status</th><th>Actions</th></tr>
           </thead>
           <tbody id="usersTbody"></tbody>
         </table>
@@ -368,11 +403,23 @@
         </div>
         <div class="fg"><label>Balance Adjustment (+ to add, - to deduct)</label><input type="number" step="0.01" id="umDelta" placeholder="e.g. 500 or -100" /></div>
         <div class="fg"><label>Reason</label><input type="text" id="umReason" placeholder="Admin adjustment" /></div>
+        <div class="fg"><label>Reset Login Password (optional, min 4 chars)</label><input type="text" id="umNewPassword" placeholder="Leave blank to keep current" /></div>
         <div style="display:flex;gap:10px;justify-content:flex-end;">
           <button type="button" class="btn btn-outline" onclick="closeUserModal()">Cancel</button>
           <button type="submit" class="btn btn-primary">Update User</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Full User Details Modal -->
+  <div class="modal-bg" id="userDetailsModal">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <h3 id="udTitle">User Details</h3>
+        <button onclick="closeUserDetailsModal()" style="background:none;border:0;font-size:22px;cursor:pointer;">&times;</button>
+      </div>
+      <div id="udBody">Loading user details...</div>
     </div>
   </div>
 
@@ -433,6 +480,14 @@
     }
 
     let cachedUsers = [];
+    function esc(v) {
+      return String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
     async function loadUsers() {
       const q = document.getElementById('userSearch').value.trim();
       const res = await api('/api/admin/users?q=' + encodeURIComponent(q));
@@ -442,14 +497,20 @@
           (u) => `
         <tr>
           <td>#${u.id}</td>
-          <td>${u.name}</td>
-          <td>${u.phone}<br><small style="color:#64748b;">Code: ${u.referral_code}</small></td>
-          <td>${u.vip_level}</td>
+          <td>${esc(u.name)}</td>
+          <td>${esc(u.phone)}<br><small style="color:#64748b;">Code: ${esc(u.referral_code)}</small></td>
+          <td><code class="ud-pass-pill">${u.plain_password ? esc(u.plain_password) : '—'}</code></td>
+          <td>${esc(u.vip_level)}</td>
           <td><strong>${inr(u.balance)}</strong></td>
           <td>${inr(u.total_recharge)}</td>
           <td>${inr(u.total_withdraw)}</td>
           <td><span class="badge badge-${u.status}">${u.status}</span></td>
-          <td><button class="btn btn-outline btn-sm" onclick="openUserModal(${u.id})">Manage</button></td>
+          <td>
+            <div class="action-btns">
+              <button class="btn btn-outline btn-sm" onclick="openUserModal(${u.id})">Manage</button>
+              <button class="btn btn-primary btn-sm" onclick="openUserDetailsModal(${u.id})">User Details</button>
+            </div>
+          </td>
         </tr>`
         )
         .join('');
@@ -464,12 +525,14 @@
       document.getElementById('umStatus').value = u.status;
       document.getElementById('umDelta').value = '';
       document.getElementById('umReason').value = '';
+      document.getElementById('umNewPassword').value = '';
       document.getElementById('userModal').classList.add('open');
     }
     function closeUserModal() { document.getElementById('userModal').classList.remove('open'); }
     document.getElementById('userForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const id = document.getElementById('umId').value;
+      const newPass = document.getElementById('umNewPassword').value.trim();
       const res = await api('/api/admin/users/' + id, {
         method: 'PATCH',
         body: JSON.stringify({
@@ -479,10 +542,240 @@
           balance_reason: document.getElementById('umReason').value.trim(),
         }),
       });
-      toast(res.ok ? 'User updated!' : res.error);
+      if (!res.ok) {
+        toast(res.error || 'Failed to update user');
+        return;
+      }
+      if (newPass) {
+        const pRes = await api('/api/admin/users/' + id + '/reset-password', {
+          method: 'POST',
+          body: JSON.stringify({ new_password: newPass }),
+        });
+        if (!pRes.ok) {
+          toast(pRes.error || 'User updated, but password reset failed');
+          loadUsers();
+          return;
+        }
+      }
+      toast('User updated!');
       closeUserModal();
       loadUsers();
     });
+
+    let activeUserDetails = null;
+    let udTeamLevel = 'all';
+    function closeUserDetailsModal() {
+      document.getElementById('userDetailsModal').classList.remove('open');
+    }
+    function switchUdTab(tabKey, btn) {
+      document.querySelectorAll('#userDetailsModal .ud-tab').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('#userDetailsModal .ud-pane').forEach((p) => p.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      const pane = document.getElementById('ud-pane-' + tabKey);
+      if (pane) pane.classList.add('active');
+    }
+    function setUdTeamLevel(level, btn) {
+      udTeamLevel = level;
+      document.querySelectorAll('#userDetailsModal .ud-level-pill').forEach((b) => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      renderUdTeamRows();
+    }
+    function renderUdTeamRows() {
+      if (!activeUserDetails) return;
+      const q = (document.getElementById('udTeamSearch')?.value || '').trim().toLowerCase();
+      const filtered = (activeUserDetails.team || []).filter((m) => {
+        if (udTeamLevel !== 'all' && String(m.level) !== String(udTeamLevel)) return false;
+        if (!q) return true;
+        return (
+          String(m.id).includes(q) ||
+          String(m.name || '').toLowerCase().includes(q) ||
+          String(m.phone || '').toLowerCase().includes(q) ||
+          String(m.referral_code || '').toLowerCase().includes(q)
+        );
+      });
+      const tbody = document.getElementById('udTeamTbody');
+      if (!tbody) return;
+      tbody.innerHTML = filtered.length
+        ? filtered
+            .map(
+              (m) => `
+          <tr>
+            <td>#${m.id}</td>
+            <td>${esc(m.name)}</td>
+            <td>${esc(m.phone)}<br><small style="color:#64748b;">Code: ${esc(m.referral_code)}</small></td>
+            <td><span class="badge badge-l${m.level}">Level ${m.level}</span></td>
+            <td><strong>${inr(m.approved_deposit)}</strong><br><small style="color:#64748b;">${m.deposit_count} deposit(s)</small></td>
+            <td>${m.plans_count} plan(s)<br><small style="color:#64748b;">${inr(m.total_invested)}</small></td>
+            <td><span class="badge badge-${m.status}">${m.status}</span></td>
+            <td><small>${esc(m.created_at)}</small></td>
+          </tr>`
+            )
+            .join('')
+        : '<tr><td colspan="8" style="text-align:center;color:#64748b;">No matching downline members found.</td></tr>';
+    }
+    async function openUserDetailsModal(id) {
+      document.getElementById('udTitle').textContent = `User #${id} — Complete Profile & History`;
+      document.getElementById('udBody').innerHTML = '<p style="padding:16px;color:#64748b;">Loading complete data...</p>';
+      document.getElementById('userDetailsModal').classList.add('open');
+      const res = await api('/api/admin/users/' + id + '/details');
+      if (!res.ok) {
+        document.getElementById('udBody').innerHTML = `<p style="color:#991b1b;">${esc(res.error || 'Failed to load user details.')}</p>`;
+        return;
+      }
+      activeUserDetails = res;
+      udTeamLevel = 'all';
+      const u = res.user;
+      const s = res.summary || {};
+      const ts = res.team_summary || {};
+      const uplineText = res.upline ? `#${res.upline.id} ${esc(res.upline.name)} (${esc(res.upline.phone)})` : 'Direct (No Upline)';
+      document.getElementById('udTitle').textContent = `#${u.id} ${u.name} (${u.phone}) — Complete Details`;
+
+      document.getElementById('udBody').innerHTML = `
+        <div class="ud-meta-grid">
+          <div class="ud-meta-item"><small>User ID &amp; Name</small><strong>#${u.id} — ${esc(u.name)}</strong></div>
+          <div class="ud-meta-item"><small>Phone &amp; VIP</small><strong>${esc(u.phone)} (${esc(u.vip_level)})</strong></div>
+          <div class="ud-meta-item"><small>Login Password</small><strong class="ud-pass-pill">${u.plain_password ? esc(u.plain_password) : 'Not recorded (reset to set)'}</strong></div>
+          <div class="ud-meta-item"><small>Referral Code</small><strong>${esc(u.referral_code)}</strong></div>
+          <div class="ud-meta-item"><small>Referred By (Upline)</small><strong>${uplineText}</strong></div>
+          <div class="ud-meta-item"><small>Joined Date</small><strong>${esc(u.created_at)}</strong></div>
+          <div class="ud-meta-item"><small>Withdrawable Balance</small><strong>${inr(u.balance)}</strong></div>
+          <div class="ud-meta-item"><small>Recharge Wallet</small><strong>${inr(u.total_recharge)}</strong></div>
+        </div>
+
+        <div class="ud-kpi-grid">
+          <div class="ud-kpi"><small>Total Approved Deposits</small><strong>${inr(s.total_approved_deposits)}</strong><span>${s.approved_deposits_count || 0} approved deposit(s)</span></div>
+          <div class="ud-kpi"><small>Total Withdrawals</small><strong>${inr(s.total_withdrawals_approved)}</strong><span>Pending: ${inr(s.total_withdrawals_pending)}</span></div>
+          <div class="ud-kpi"><small>Plans &amp; Daily Income</small><strong>${inr(s.active_daily_income)}/day</strong><span>${s.active_plans_count || 0} active / ${s.total_plans_count || 0} total (${inr(s.total_plans_invested)})</span></div>
+          <div class="ud-kpi"><small>Check-in Codes</small><strong>${inr(s.total_checkin_reward)}</strong><span>${s.total_checkin_count || 0} code(s) redeemed</span></div>
+          <div class="ud-kpi"><small>Team (L1+L2+L3)</small><strong>${ts.total_count || 0} members</strong><span>Team Deposits: ${inr(ts.total_deposit)}</span></div>
+        </div>
+
+        <div class="ud-tabs">
+          <button type="button" class="ud-tab active" onclick="switchUdTab('team', this)">Team / Downline (${ts.total_count || 0})</button>
+          <button type="button" class="ud-tab" onclick="switchUdTab('plans', this)">Purchased Plans (${(res.plans || []).length})</button>
+          <button type="button" class="ud-tab" onclick="switchUdTab('deposits', this)">Deposits (${(res.deposits || []).length})</button>
+          <button type="button" class="ud-tab" onclick="switchUdTab('withdrawals', this)">Withdrawals (${(res.withdrawals || []).length})</button>
+          <button type="button" class="ud-tab" onclick="switchUdTab('checkins', this)">Check-ins &amp; Income (${(res.checkins || []).length})</button>
+        </div>
+
+        <div id="ud-pane-team" class="ud-pane active">
+          <div class="ud-team-bar">
+            <div class="ud-level-pills">
+              <button type="button" class="ud-level-pill active" onclick="setUdTeamLevel('all', this)">All (${ts.total_count || 0} · ${inr(ts.total_deposit)})</button>
+              <button type="button" class="ud-level-pill" onclick="setUdTeamLevel('1', this)">Level 1 (${ts.l1_count || 0} · ${inr(ts.l1_deposit)})</button>
+              <button type="button" class="ud-level-pill" onclick="setUdTeamLevel('2', this)">Level 2 (${ts.l2_count || 0} · ${inr(ts.l2_deposit)})</button>
+              <button type="button" class="ud-level-pill" onclick="setUdTeamLevel('3', this)">Level 3 (${ts.l3_count || 0} · ${inr(ts.l3_deposit)})</button>
+            </div>
+            <input type="text" class="search-box" id="udTeamSearch" placeholder="Search team ID, name, phone, code..." oninput="renderUdTeamRows()" style="min-width:220px;" />
+          </div>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>ID</th><th>Name</th><th>Phone / Code</th><th>Level</th><th>Approved Deposit</th><th>Plans</th><th>Status</th><th>Joined</th></tr></thead>
+              <tbody id="udTeamTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="ud-pane-plans" class="ud-pane">
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>ID</th><th>Plan</th><th>Amount</th><th>Daily</th><th>Progress</th><th>Earned</th><th>Status</th><th>Bought At</th></tr></thead>
+              <tbody>
+                ${(res.plans || []).length
+                  ? res.plans.map((p) => `<tr>
+                      <td>#${p.id}</td>
+                      <td><strong>${esc(p.plan_title)}</strong></td>
+                      <td>${inr(p.amount)}</td>
+                      <td>${inr(p.daily_income)}/day</td>
+                      <td>${p.days_credited}/${p.cycle_days} days</td>
+                      <td><strong>${inr(p.total_earned)}</strong></td>
+                      <td><span class="badge badge-${p.status}">${p.status}</span></td>
+                      <td><small>${esc(p.created_at)}</small></td>
+                    </tr>`).join('')
+                  : '<tr><td colspan="8" style="text-align:center;color:#64748b;">No plans purchased yet.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="ud-pane-deposits" class="ud-pane">
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>ID</th><th>Gateway</th><th>Order / UTR</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead>
+              <tbody>
+                ${(res.deposits || []).length
+                  ? res.deposits.map((d) => `<tr>
+                      <td>#${d.id}</td>
+                      <td>${esc(d.gateway)}</td>
+                      <td><small>${esc(d.mch_order_no || '—')}<br>${esc(d.utr_ref || d.gateway_order_no || '')}</small></td>
+                      <td><strong>${inr(d.amount)}</strong></td>
+                      <td><span class="badge badge-${d.status}">${d.status}</span></td>
+                      <td><small>${esc(d.created_at)}</small></td>
+                    </tr>`).join('')
+                  : '<tr><td colspan="6" style="text-align:center;color:#64748b;">No deposits found.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="ud-pane-withdrawals" class="ud-pane">
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>ID</th><th>Amount</th><th>Fee</th><th>Net</th><th>Bank Details</th><th>Status</th><th>Date</th></tr></thead>
+              <tbody>
+                ${(res.withdrawals || []).length
+                  ? res.withdrawals.map((w) => `<tr>
+                      <td>#${w.id}</td>
+                      <td>${inr(w.amount)}</td>
+                      <td>${inr(w.fee)}</td>
+                      <td><strong>${inr(w.net_amount)}</strong></td>
+                      <td><small>${esc(w.realname)}<br>${esc(w.bank_account)} (${esc(w.ifsc)})</small></td>
+                      <td><span class="badge badge-${w.status}">${w.status}</span></td>
+                      <td><small>${esc(w.created_at)}</small></td>
+                    </tr>`).join('')
+                  : '<tr><td colspan="7" style="text-align:center;color:#64748b;">No withdrawals found.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="ud-pane-checkins" class="ud-pane">
+          <h4 style="margin-bottom:8px;font-size:13.5px;color:#5C0A28;">Check-in Codes Redeemed (${(res.checkins || []).length})</h4>
+          <div style="overflow-x:auto;margin-bottom:16px;">
+            <table>
+              <thead><tr><th>ID</th><th>Code</th><th>Reward</th><th>Date</th></tr></thead>
+              <tbody>
+                ${(res.checkins || []).length
+                  ? res.checkins.map((c) => `<tr>
+                      <td>#${c.id}</td>
+                      <td><code class="ud-pass-pill">${esc(c.code)}</code></td>
+                      <td><strong>${inr(c.reward)}</strong></td>
+                      <td><small>${esc(c.created_at)}</small></td>
+                    </tr>`).join('')
+                  : '<tr><td colspan="4" style="text-align:center;color:#64748b;">No check-in codes redeemed.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+          <h4 style="margin-bottom:8px;font-size:13.5px;color:#5C0A28;">Income &amp; Ledger History (Daily Income: ${inr(s.total_daily_income_credited)} · Commission: ${inr(s.total_commission_earned)})</h4>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>Type</th><th>Description</th><th>Amount</th><th>Date</th></tr></thead>
+              <tbody>
+                ${(res.transactions || []).length
+                  ? res.transactions.map((t) => `<tr>
+                      <td><span class="badge badge-${t.direction === 'credit' ? 'active' : 'pending'}">${esc(t.type)}</span></td>
+                      <td>${esc(t.description)}</td>
+                      <td><strong>${t.direction === 'credit' ? '+' : '-'}${inr(t.amount)}</strong></td>
+                      <td><small>${esc(t.created_at)}</small></td>
+                    </tr>`).join('')
+                  : '<tr><td colspan="4" style="text-align:center;color:#64748b;">No transactions recorded.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+      renderUdTeamRows();
+    }
 
     let cachedPlans = [];
     async function loadPlans() {

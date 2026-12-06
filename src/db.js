@@ -158,6 +158,10 @@ function initSchema() {
   `);
 
   // Safe migrations for existing SQLite databases
+  const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (!userCols.includes('plain_password')) {
+    db.exec("ALTER TABLE users ADD COLUMN plain_password TEXT DEFAULT ''");
+  }
   const depCols = db.prepare('PRAGMA table_info(deposits)').all().map((c) => c.name);
   if (!depCols.includes('mch_order_no')) {
     db.exec("ALTER TABLE deposits ADD COLUMN mch_order_no TEXT DEFAULT ''");
