@@ -56,6 +56,7 @@ async function buildMePayload(user) {
       referral_code: user.referral_code,
       vip_level: user.vip_level,
       balance: user.balance,
+      commission_balance: user.commission_balance || 0,
       total_recharge: user.total_recharge,
       total_withdraw: user.total_withdraw,
     },

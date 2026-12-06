@@ -451,7 +451,10 @@ router.post('/withdrawals/:id/reject', requireAdminApi, async (req, res) => {
         "UPDATE withdrawals SET status = 'rejected', admin_note = ?, processed_at = CURRENT_TIMESTAMP WHERE id = ?",
         [note, id]
       );
-      await tx.run('UPDATE users SET balance = balance + ? WHERE id = ?', [w.amount, w.user_id]);
+      await tx.run(
+        'UPDATE users SET balance = balance + ?, commission_balance = commission_balance + ? WHERE id = ?',
+        [w.amount, Number(w.from_commission || 0), w.user_id]
+      );
       await recordTransaction(
         w.user_id,
         'withdraw',

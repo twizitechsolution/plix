@@ -182,6 +182,7 @@ router.get('/me', requireUserApi, async (req, res) => {
       referral_code: u.referral_code,
       vip_level: u.vip_level,
       balance: u.balance,
+      commission_balance: u.commission_balance || 0,
       total_recharge: u.total_recharge,
       total_withdraw: u.total_withdraw,
     },
@@ -555,6 +556,12 @@ router.post('/withdraw', requireUserApi, async (req, res) => {
     return res.status(400).json({ ok: false, error: `Withdrawal amount must be between ₹${minW} and ₹${maxW}.` });
   }
 
+  const freshUser = await db.get('SELECT balance, commission_balance FROM users WHERE id = ?', [req.user.id]);
+  if (freshUser.balance < amount) {
+    return res.status(400).json({ ok: false, error: 'Insufficient withdrawable balance.' });
+  }
+
+  const commBal = Number(freshUser.commission_balance || 0);
   if (requirePlan) {
     const vipRow = await db.get(
       `SELECT COUNT(*) AS cnt FROM user_plans up
@@ -562,30 +569,39 @@ router.post('/withdraw', requireUserApi, async (req, res) => {
        WHERE up.user_id = ? AND p.is_vip = 'yes'`,
       [req.user.id]
     );
-    if ((vipRow?.cnt || 0) === 0) {
-      return res.status(400).json({
-        ok: false,
-        code: 'VIP_REQUIRED',
-        error: 'You must to buy VIP plan',
-      });
+    const hasVip = (vipRow?.cnt || 0) > 0;
+    if (!hasVip) {
+      if (commBal <= 0) {
+        return res.status(400).json({
+          ok: false,
+          code: 'VIP_REQUIRED',
+          error: 'You must to buy VIP plan',
+        });
+      }
+      if (amount > commBal) {
+        return res.status(400).json({
+          ok: false,
+          code: 'VIP_REQUIRED',
+          error: `You can withdraw up to ₹${commBal.toFixed(2)} directly from Level Income without VIP. To withdraw more, please buy a VIP plan.`,
+        });
+      }
     }
-  }
-
-  const freshUser = await db.get('SELECT balance FROM users WHERE id = ?', [req.user.id]);
-  if (freshUser.balance < amount) {
-    return res.status(400).json({ ok: false, error: 'Insufficient withdrawable balance.' });
   }
 
   const fee = Math.round(amount * (feePct / 100) * 100) / 100;
   const netAmount = Math.round((amount - fee) * 100) / 100;
+  const fromComm = Math.min(amount, commBal);
 
   try {
     await db.transaction(async (tx) => {
-      await tx.run('UPDATE users SET balance = balance - ? WHERE id = ?', [amount, req.user.id]);
       await tx.run(
-        `INSERT INTO withdrawals (user_id, amount, fee, net_amount, realname, bank_account, ifsc, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
-        [req.user.id, amount, fee, netAmount, bank.realname, bank.bank_account, bank.ifsc]
+        'UPDATE users SET balance = balance - ?, commission_balance = GREATEST(0, commission_balance - ?) WHERE id = ?',
+        [amount, fromComm, req.user.id]
+      );
+      await tx.run(
+        `INSERT INTO withdrawals (user_id, amount, fee, net_amount, from_commission, realname, bank_account, ifsc, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+        [req.user.id, amount, fee, netAmount, fromComm, bank.realname, bank.bank_account, bank.ifsc]
       );
       await recordTransaction(
         req.user.id,

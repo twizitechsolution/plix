@@ -67,6 +67,7 @@
       <div class="bal-card">
         <div class="bal-label">Withdrawable Balance</div>
         <div class="bal-val" id="balVal">₹0.00</div>
+        <div id="commBalLine" style="display:none;font-size:12px;color:#FFE4E6;margin-top:2px;font-weight:500;"></div>
         <div class="bal-meta">
           <span id="hoursText">Operational Hours: --</span>
           <span id="feeBadge">Fee: --</span>
@@ -100,7 +101,7 @@
           <li id="guideHours">Loading withdrawal hours...</li>
           <li id="guideFee">Loading fee details...</li>
           <li>Amounts are credited directly to your bound bank account via IMPS/NEFT.</li>
-          <li>Withdrawal is allowed only for users with at least 1 successful purchase.</li>
+          <li>Level Income can be withdrawn directly without any plan purchase; plan earnings require a VIP plan.</li>
         </ul>
       </div>
     </div>
@@ -117,7 +118,7 @@
       <div style="padding:20px 16px;text-align:center;">
         <div style="font-size:38px;color:#9E1946;margin-bottom:8px;"><i class="fa-solid fa-lock"></i></div>
         <h3 style="font-size:17px;font-weight:700;color:#1e1b4b;margin-bottom:6px;">You must to buy VIP plan</h3>
-        <p style="font-size:13px;color:#64748b;">Please purchase a VIP plan first to unlock withdrawals.</p>
+        <p id="vipModalDesc" style="font-size:13px;color:#64748b;">Please purchase a VIP plan first to unlock withdrawals.</p>
       </div>
       <div style="display:flex;gap:10px;padding:0 16px 16px;">
         <button type="button" onclick="document.getElementById('vipModal').style.display='none'" style="flex:1;height:42px;border-radius:10px;border:0;background:#FFF1F2;color:#9E1946;font-weight:600;cursor:pointer;">Close</button>
@@ -144,6 +145,14 @@
     function applyMeData(res) {
       if (!res || !res.user) return;
       document.getElementById('balVal').textContent = Gritzo.formatINR(res.user.balance);
+      const commBal = Number(res.user.commission_balance || 0);
+      const commLine = document.getElementById('commBalLine');
+      if (commBal > 0) {
+        commLine.textContent = `Direct Level Income (No VIP needed): ${Gritzo.formatINR(commBal)}`;
+        commLine.style.display = 'block';
+      } else {
+        commLine.style.display = 'none';
+      }
       if (res.bank) {
         const acct = res.bank.bank_account;
         const masked = acct.length > 4 ? '****' + acct.slice(-4) : acct;
@@ -180,6 +189,10 @@
           body: JSON.stringify({ amount: amtInput.value }),
         });
         if (!res.ok && res.code === 'VIP_REQUIRED') {
+          document.getElementById('vipModalDesc').textContent =
+            res.error && res.error !== 'You must to buy VIP plan'
+              ? res.error
+              : 'Please purchase a VIP plan first to unlock withdrawals.';
           document.getElementById('vipModal').style.display = 'flex';
           return;
         }

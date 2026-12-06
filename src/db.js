@@ -65,6 +65,32 @@ async function initSchema() {
   const schemaPath = path.join(__dirname, '..', 'database', 'mysql_schema.sql');
   const schemaSql = fs.readFileSync(schemaPath, 'utf8');
   await pool.query(schemaSql);
+
+  const dbName = process.env.MYSQL_DATABASE || 'plix';
+  const userCommCol = await db.get(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'users' AND COLUMN_NAME = 'commission_balance'`,
+    [dbName]
+  );
+  if (!userCommCol) {
+    await db.run('ALTER TABLE users ADD COLUMN commission_balance DOUBLE NOT NULL DEFAULT 0 AFTER balance');
+    await db.run(
+      `UPDATE users u
+       SET u.commission_balance = LEAST(
+         u.balance,
+         COALESCE((SELECT SUM(t.amount) FROM transactions t WHERE t.user_id = u.id AND t.type = 'commission' AND t.direction = 'credit'), 0)
+       )`
+    );
+  }
+
+  const wdCommCol = await db.get(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'withdrawals' AND COLUMN_NAME = 'from_commission'`,
+    [dbName]
+  );
+  if (!wdCommCol) {
+    await db.run('ALTER TABLE withdrawals ADD COLUMN from_commission DOUBLE NOT NULL DEFAULT 0 AFTER net_amount');
+  }
 }
 
 async function seedData() {

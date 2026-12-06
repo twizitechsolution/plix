@@ -30,7 +30,11 @@ async function distributeCommissions(sourceUserId, baseAmount, reasonLabel = 'Wa
 
   const commission = Math.round(baseAmount * (l1Pct / 100) * 100) / 100;
   if (commission > 0) {
-    await runner.run('UPDATE users SET balance = balance + ? WHERE id = ?', [commission, upline.id]);
+    await runner.run('UPDATE users SET balance = balance + ?, commission_balance = commission_balance + ? WHERE id = ?', [
+      commission,
+      commission,
+      upline.id,
+    ]);
     await recordTransaction(
       upline.id,
       'commission',
