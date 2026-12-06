@@ -1,78 +1,91 @@
 const { db } = require('./db');
 const { creditDueDailyIncome } = require('./services/finance');
 
-function getSessionUser(req) {
+async function getSessionUser(req) {
   const token = req.cookies?.gritzo_session;
   if (!token) return null;
 
-  const session = db
-    .prepare(
-      `SELECT s.principal_id, s.expires_at
-       FROM sessions s
-       WHERE s.token = ? AND s.role = 'user' AND datetime(s.expires_at) > datetime('now')`
-    )
-    .get(token);
+  const session = await db.get(
+    `SELECT s.principal_id, s.expires_at
+     FROM sessions s
+     WHERE s.token = ? AND s.role = 'user' AND s.expires_at > UTC_TIMESTAMP()`,
+    [token]
+  );
 
   if (!session) return null;
 
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(session.principal_id);
+  const user = await db.get('SELECT * FROM users WHERE id = ?', [session.principal_id]);
   if (!user || user.status !== 'active') return null;
 
-  // Lazily credit any due 24h daily income cycles
-  creditDueDailyIncome(user.id);
-  return db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+  await creditDueDailyIncome(user.id);
+  return db.get('SELECT * FROM users WHERE id = ?', [user.id]);
 }
 
-function requireUserPage(req, res, next) {
-  const user = getSessionUser(req);
-  if (!user) {
-    return res.redirect('/h5/pages/reset/login');
+async function requireUserPage(req, res, next) {
+  try {
+    const user = await getSessionUser(req);
+    if (!user) {
+      return res.redirect('/h5/pages/reset/login');
+    }
+    req.user = user;
+    next();
+  } catch (err) {
+    next(err);
   }
-  req.user = user;
-  next();
 }
 
-function requireUserApi(req, res, next) {
-  const user = getSessionUser(req);
-  if (!user) {
-    return res.status(401).json({ ok: false, error: 'Unauthorized. Please login.' });
+async function requireUserApi(req, res, next) {
+  try {
+    const user = await getSessionUser(req);
+    if (!user) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized. Please login.' });
+    }
+    req.user = user;
+    next();
+  } catch (err) {
+    next(err);
   }
-  req.user = user;
-  next();
 }
 
-function getSessionAdmin(req) {
+async function getSessionAdmin(req) {
   const token = req.cookies?.plix_admin_session || req.cookies?.gritzo_admin_session;
   if (!token) return null;
 
-  const session = db
-    .prepare(
-      `SELECT s.principal_id, s.expires_at
-       FROM sessions s
-       WHERE s.token = ? AND s.role = 'admin' AND datetime(s.expires_at) > datetime('now')`
-    )
-    .get(token);
+  const session = await db.get(
+    `SELECT s.principal_id, s.expires_at
+     FROM sessions s
+     WHERE s.token = ? AND s.role = 'admin' AND s.expires_at > UTC_TIMESTAMP()`,
+    [token]
+  );
 
   if (!session) return null;
-  return db.prepare('SELECT id, username, created_at FROM admins WHERE id = ?').get(session.principal_id);
+  return db.get('SELECT id, username, created_at FROM admins WHERE id = ?', [session.principal_id]);
 }
 
-function requireAdminPage(req, res, next) {
-  const admin = getSessionAdmin(req);
-  if (!admin) {
-    return res.redirect('/admin/login');
+async function requireAdminPage(req, res, next) {
+  try {
+    const admin = await getSessionAdmin(req);
+    if (!admin) {
+      return res.redirect('/admin/login');
+    }
+    req.admin = admin;
+    next();
+  } catch (err) {
+    next(err);
   }
-  req.admin = admin;
-  next();
 }
 
-function requireAdminApi(req, res, next) {
-  const admin = getSessionAdmin(req);
-  if (!admin) {
-    return res.status(401).json({ ok: false, error: 'Admin authentication required.' });
+async function requireAdminApi(req, res, next) {
+  try {
+    const admin = await getSessionAdmin(req);
+    if (!admin) {
+      return res.status(401).json({ ok: false, error: 'Admin authentication required.' });
+    }
+    req.admin = admin;
+    next();
+  } catch (err) {
+    next(err);
   }
-  req.admin = admin;
-  next();
 }
 
 module.exports = {

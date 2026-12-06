@@ -19,14 +19,14 @@ function generateToken() {
   return crypto.randomBytes(32).toString('hex');
 }
 
-function generateReferralCode(db) {
+async function generateReferralCode(db) {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   for (let attempt = 0; attempt < 20; attempt++) {
     let code = '';
     for (let i = 0; i < 6; i++) {
       code += chars[crypto.randomInt(0, chars.length)];
     }
-    const existing = db.prepare('SELECT id FROM users WHERE referral_code = ?').get(code);
+    const existing = await db.get('SELECT id FROM users WHERE referral_code = ?', [code]);
     if (!existing) return code;
   }
   return 'GR' + crypto.randomBytes(3).toString('hex').toUpperCase();

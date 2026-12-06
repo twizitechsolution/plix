@@ -42,9 +42,11 @@ function format12Hour(val, fallback = '07:00 AM') {
   return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${mer}`;
 }
 
-function buildMePayload(user) {
-  const bank = db.prepare('SELECT realname, bank_account, ifsc, updated_at FROM bank_accounts WHERE user_id = ?').get(user.id);
-  const settings = getAllSettings();
+async function buildMePayload(user) {
+  const bank = await db.get('SELECT realname, bank_account, ifsc, updated_at FROM bank_accounts WHERE user_id = ?', [
+    user.id,
+  ]);
+  const settings = await getAllSettings();
   return {
     user: {
       id: user.id,
@@ -75,12 +77,12 @@ function buildMePayload(user) {
   };
 }
 
-function sendView(res, filename, req = null, pageData = null) {
+async function sendView(res, filename, req = null, pageData = null) {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   const filePath = path.join(VIEWS_DIR, filename);
   if (req && req.user) {
     let html = fs.readFileSync(filePath, 'utf8');
-    const payload = JSON.stringify(buildMePayload(req.user)).replace(/</g, '\\u003c');
+    const payload = JSON.stringify(await buildMePayload(req.user)).replace(/</g, '\\u003c');
     const extra = pageData !== null ? `window.__PAGE_DATA__=${JSON.stringify(pageData).replace(/</g, '\\u003c')};` : '';
     html = html.replace('</head>', `<script>window.__USER_ME__=${payload};${extra}</script></head>`);
     return res.type('html').send(html);
@@ -89,37 +91,36 @@ function sendView(res, filename, req = null, pageData = null) {
 }
 
 // Root & /app/ entry
-router.get(['/', '/app', '/app/'], (req, res) => {
-  const user = getSessionUser(req);
+router.get(['/', '/app', '/app/'], async (req, res) => {
+  const user = await getSessionUser(req);
   if (user) return res.redirect('/app/home');
   return res.redirect('/h5/pages/reset/login');
 });
 
 // Auth pages
-router.get('/h5/pages/reset/login', (req, res) => {
-  if (getSessionUser(req)) return res.redirect('/app/home');
-  sendView(res, 'login.html');
+router.get('/h5/pages/reset/login', async (req, res) => {
+  if (await getSessionUser(req)) return res.redirect('/app/home');
+  await sendView(res, 'login.html');
 });
 
-router.get('/h5/pages/reset/register', (req, res) => {
-  if (getSessionUser(req)) return res.redirect('/app/home');
-  sendView(res, 'register.html');
+router.get('/h5/pages/reset/register', async (req, res) => {
+  if (await getSessionUser(req)) return res.redirect('/app/home');
+  await sendView(res, 'register.html');
 });
 
 // Protected App pages
-router.get('/app/home', requireUserPage, (req, res) => {
-  const plans = db
-    .prepare("SELECT * FROM plans WHERE status = 'active' ORDER BY is_vip ASC, sort_order ASC, id ASC")
-    .all();
-  const hasRecommended =
-    db
-      .prepare(
-        `SELECT COUNT(*) AS cnt FROM user_plans up
-         JOIN plans p ON p.id = up.plan_id
-         WHERE up.user_id = ? AND (p.badge = 'Recommended' OR p.title LIKE '%Recommended%')`
-      )
-      .get(req.user.id).cnt > 0;
-  sendView(res, 'home.html', req, { plans, has_recommended: hasRecommended });
+router.get('/app/home', requireUserPage, async (req, res) => {
+  const plans = await db.all(
+    "SELECT * FROM plans WHERE status = 'active' ORDER BY is_vip ASC, sort_order ASC, id ASC"
+  );
+  const recRow = await db.get(
+    `SELECT COUNT(*) AS cnt FROM user_plans up
+     JOIN plans p ON p.id = up.plan_id
+     WHERE up.user_id = ? AND (p.badge = 'Recommended' OR p.title LIKE '%Recommended%')`,
+    [req.user.id]
+  );
+  const hasRecommended = (recRow?.cnt || 0) > 0;
+  await sendView(res, 'home.html', req, { plans, has_recommended: hasRecommended });
 });
 router.get('/app/recharge', requireUserPage, (req, res) => sendView(res, 'recharge.html', req));
 router.get('/app/pay', requireUserPage, (req, res) => sendView(res, 'pay.html', req));
@@ -128,18 +129,18 @@ router.all('/app/pay/success', (_req, res) => {
   res.sendFile(path.join(VIEWS_DIR, 'pay_success.html'));
 });
 
-router.all('/app/pay/return/:mchOrderNo', (req, res) => {
+router.all('/app/pay/return/:mchOrderNo', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   const mchOrderNo = String(req.params.mchOrderNo || '').trim();
-  const existingUser = getSessionUser(req);
+  const existingUser = await getSessionUser(req);
 
   if (!existingUser && mchOrderNo) {
-    const dep = db.prepare('SELECT user_id, created_at FROM deposits WHERE mch_order_no = ?').get(mchOrderNo);
+    const dep = await db.get('SELECT user_id, created_at FROM deposits WHERE mch_order_no = ?', [mchOrderNo]);
     if (dep) {
       const createdMs = new Date(dep.created_at.replace(' ', 'T') + 'Z').getTime();
       const within30Min = !Number.isNaN(createdMs) && Date.now() - createdMs <= 30 * 60 * 1000;
       const user = within30Min
-        ? db.prepare("SELECT id FROM users WHERE id = ? AND status = 'active'").get(dep.user_id)
+        ? await db.get("SELECT id FROM users WHERE id = ? AND status = 'active'", [dep.user_id])
         : null;
       if (user) {
         const token = generateToken();
@@ -147,11 +148,11 @@ router.all('/app/pay/return/:mchOrderNo', (req, res) => {
           .toISOString()
           .slice(0, 19)
           .replace('T', ' ');
-        db.prepare("INSERT INTO sessions (token, principal_id, role, expires_at) VALUES (?, ?, 'user', ?)").run(
+        await db.run("INSERT INTO sessions (token, principal_id, role, expires_at) VALUES (?, ?, 'user', ?)", [
           token,
           user.id,
-          expiresAt
-        );
+          expiresAt,
+        ]);
         res.cookie('gritzo_session', token, {
           httpOnly: true,
           sameSite: 'lax',
@@ -167,13 +168,13 @@ router.all('/app/pay/return/:mchOrderNo', (req, res) => {
 router.get('/app/withdrawal', requireUserPage, (req, res) => sendView(res, 'withdrawal.html', req));
 router.get('/app/add', requireUserPage, (req, res) => sendView(res, 'add.html', req));
 router.get('/app/check', requireUserPage, (req, res) => sendView(res, 'check.html', req));
-router.get('/app/tass', requireUserPage, (req, res) => {
-  sendView(res, 'tass.html', req, getMissionStatus(req.user.id));
+router.get('/app/tass', requireUserPage, async (req, res) => {
+  await sendView(res, 'tass.html', req, await getMissionStatus(req.user.id));
 });
 router.get('/app/invite', requireUserPage, (req, res) => sendView(res, 'invite.html', req));
-router.get('/app/team', requireUserPage, (req, res) => {
-  const data = getTeamData(req.user.id);
-  sendView(res, 'team.html', req, {
+router.get('/app/team', requireUserPage, async (req, res) => {
+  const data = await getTeamData(req.user.id);
+  await sendView(res, 'team.html', req, {
     commission: data.commission,
     team_recharge: data.team_recharge,
     total_members: data.total_members,
@@ -189,10 +190,10 @@ router.get('/app/team', requireUserPage, (req, res) => {
   });
 });
 router.get('/app/mine', requireUserPage, (req, res) => sendView(res, 'mine.html', req));
-router.get('/app/purchase', requireUserPage, (req, res) => {
-  const rows = db.prepare('SELECT * FROM user_plans WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
+router.get('/app/purchase', requireUserPage, async (req, res) => {
+  const rows = await db.all('SELECT * FROM user_plans WHERE user_id = ? ORDER BY id DESC', [req.user.id]);
   const active = rows.filter((r) => r.status === 'active');
-  sendView(res, 'purchase.html', req, {
+  await sendView(res, 'purchase.html', req, {
     stats: {
       total_plans: rows.length,
       active_plans: active.length,
@@ -202,64 +203,66 @@ router.get('/app/purchase', requireUserPage, (req, res) => {
     plans: rows,
   });
 });
-router.get('/app/profit', requireUserPage, (req, res) => {
+router.get('/app/profit', requireUserPage, async (req, res) => {
   const tab = String(req.query.tab || 'all').toLowerCase();
   let rows;
   if (tab === 'recharge') {
-    rows = db
-      .prepare('SELECT id, amount, gateway, utr_ref, status, admin_note, created_at FROM deposits WHERE user_id = ? ORDER BY id DESC')
-      .all(req.user.id)
-      .map((d) => ({
-        id: d.id,
-        type: 'recharge',
-        direction: 'credit',
-        amount: d.amount,
-        gateway: d.gateway,
-        utr_ref: d.utr_ref || '',
-        status: d.status,
-        admin_note: d.admin_note || '',
-        description: `Wallet Recharge via ${d.gateway.toUpperCase()}`,
-        created_at: d.created_at,
-      }));
+    rows = (
+      await db.all('SELECT id, amount, gateway, utr_ref, status, admin_note, created_at FROM deposits WHERE user_id = ? ORDER BY id DESC', [
+        req.user.id,
+      ])
+    ).map((d) => ({
+      id: d.id,
+      type: 'recharge',
+      direction: 'credit',
+      amount: d.amount,
+      gateway: d.gateway,
+      utr_ref: d.utr_ref || '',
+      status: d.status,
+      admin_note: d.admin_note || '',
+      description: `Wallet Recharge via ${d.gateway.toUpperCase()}`,
+      created_at: d.created_at,
+    }));
   } else if (tab === 'withdraw') {
-    rows = db
-      .prepare('SELECT id, amount, fee, net_amount, realname, bank_account, ifsc, status, admin_note, created_at FROM withdrawals WHERE user_id = ? ORDER BY id DESC')
-      .all(req.user.id)
-      .map((w) => ({
-        id: w.id,
-        type: 'withdraw',
-        direction: 'debit',
-        amount: w.amount,
-        fee: w.fee,
-        net_amount: w.net_amount,
-        realname: w.realname,
-        bank_account: w.bank_account,
-        ifsc: w.ifsc,
-        status: w.status,
-        admin_note: w.admin_note || '',
-        description: 'Bank Withdrawal via IMPS/NEFT',
-        created_at: w.created_at,
-      }));
+    rows = (
+      await db.all(
+        'SELECT id, amount, fee, net_amount, realname, bank_account, ifsc, status, admin_note, created_at FROM withdrawals WHERE user_id = ? ORDER BY id DESC',
+        [req.user.id]
+      )
+    ).map((w) => ({
+      id: w.id,
+      type: 'withdraw',
+      direction: 'debit',
+      amount: w.amount,
+      fee: w.fee,
+      net_amount: w.net_amount,
+      realname: w.realname,
+      bank_account: w.bank_account,
+      ifsc: w.ifsc,
+      status: w.status,
+      admin_note: w.admin_note || '',
+      description: 'Bank Withdrawal via IMPS/NEFT',
+      created_at: w.created_at,
+    }));
   } else {
-    rows = db
-      .prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 100')
-      .all(req.user.id)
-      .map((t) => ({ ...t, status: 'approved' }));
+    rows = (
+      await db.all('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 100', [req.user.id])
+    ).map((t) => ({ ...t, status: 'approved' }));
   }
-  sendView(res, 'profit.html', req, { tab, records: rows });
+  await sendView(res, 'profit.html', req, { tab, records: rows });
 });
 router.get('/app/about', requireUserPage, (req, res) => sendView(res, 'about.html', req));
 
-router.get('/app/logout', (req, res) => {
+router.get('/app/logout', async (req, res) => {
   const token = req.cookies?.gritzo_session;
-  if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+  if (token) await db.run('DELETE FROM sessions WHERE token = ?', [token]);
   res.clearCookie('gritzo_session', { path: '/' });
   res.redirect('/h5/pages/reset/login');
 });
 
 // Admin Panel pages (separate login URL)
-router.get('/admin/login', (req, res) => {
-  if (getSessionAdmin(req)) return res.redirect('/admin');
+router.get('/admin/login', async (req, res) => {
+  if (await getSessionAdmin(req)) return res.redirect('/admin');
   res.sendFile(path.join(ADMIN_DIR, 'login.html'));
 });
 

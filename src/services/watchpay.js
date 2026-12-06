@@ -27,10 +27,10 @@ function formatOrderDateIST(date = new Date()) {
 }
 
 async function createPayinOrder({ mchOrderNo, amount, notifyUrl, pageUrl, goodsName = 'PLIX Wallet Recharge' }) {
-  const baseUrl = String(getSetting('watchpay_base_url', 'https://interface.sskking.com')).replace(/\/+$/, '');
-  const mchId = String(getSetting('watchpay_mch_id', '222887002')).trim();
-  const payinKey = String(getSetting('watchpay_payin_key', '8979d78b437948f18c14628ff1ad5f41')).trim();
-  const payType = String(getSetting('watchpay_pay_type', '101')).trim();
+  const baseUrl = String(await getSetting('watchpay_base_url', 'https://interface.sskking.com')).replace(/\/+$/, '');
+  const mchId = String(await getSetting('watchpay_mch_id', '222887002')).trim();
+  const payinKey = String(await getSetting('watchpay_payin_key', '8979d78b437948f18c14628ff1ad5f41')).trim();
+  const payType = String(await getSetting('watchpay_pay_type', '101')).trim();
 
   const payload = {
     version: '1.0',

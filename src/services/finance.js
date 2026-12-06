@@ -10,56 +10,56 @@ const MISSION_TIERS = [
   { target: 100, reward: 7000 },
 ];
 
-function recordTransaction(userId, type, category, amount, direction, description) {
-  db.prepare(
+async function recordTransaction(userId, type, category, amount, direction, description, runner = db) {
+  await runner.run(
     `INSERT INTO transactions (user_id, type, category, amount, direction, description)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  ).run(userId, type, category, amount, direction, description);
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [userId, type, category, amount, direction, description]
+  );
 }
 
-function distributeCommissions(sourceUserId, baseAmount, reasonLabel = 'Plan Purchase') {
-  const l1Pct = parseFloat(getSetting('comm_l1_pct', '10')) || 0;
+async function distributeCommissions(sourceUserId, baseAmount, reasonLabel = 'Wallet Recharge', runner = db) {
+  const l1Pct = parseFloat(await getSetting('comm_l1_pct', '50')) || 0;
   if (l1Pct <= 0) return;
 
-  const currentUser = db.prepare('SELECT id, referred_by FROM users WHERE id = ?').get(sourceUserId);
+  const currentUser = await runner.get('SELECT id, name, phone, referred_by FROM users WHERE id = ?', [sourceUserId]);
   if (!currentUser || !currentUser.referred_by) return;
 
-  const upline = db
-    .prepare('SELECT id, status FROM users WHERE id = ?')
-    .get(currentUser.referred_by);
+  const upline = await runner.get('SELECT id, status FROM users WHERE id = ?', [currentUser.referred_by]);
   if (!upline || upline.status !== 'active') return;
 
   const commission = Math.round(baseAmount * (l1Pct / 100) * 100) / 100;
   if (commission > 0) {
-    db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').run(commission, upline.id);
-    recordTransaction(
+    await runner.run('UPDATE users SET balance = balance + ? WHERE id = ?', [commission, upline.id]);
+    await recordTransaction(
       upline.id,
       'commission',
       'all',
       commission,
       'credit',
-      `Level 1 Commission (${l1Pct}%) from ${reasonLabel}`
+      `Level 1 Commission (${l1Pct}%) from ${reasonLabel}`,
+      runner
     );
   }
 }
 
 function getISTDateStr(dateInput = new Date()) {
-  const d = typeof dateInput === 'string'
-    ? new Date(dateInput.includes('T') ? dateInput : dateInput.replace(' ', 'T') + 'Z')
-    : dateInput;
+  const d =
+    typeof dateInput === 'string'
+      ? new Date(dateInput.includes('T') ? dateInput : dateInput.replace(' ', 'T') + 'Z')
+      : dateInput;
   if (Number.isNaN(d.getTime())) return null;
   const istMs = d.getTime() + 330 * 60 * 1000;
   return new Date(istMs).toISOString().slice(0, 10);
 }
 
-function creditDueDailyIncome(userId = null, options = {}) {
-  const mode = typeof userId === 'object' && userId !== null ? (userId.mode || 'auto') : (options.mode || 'auto');
+async function creditDueDailyIncome(userId = null, options = {}) {
+  const mode = typeof userId === 'object' && userId !== null ? userId.mode || 'auto' : options.mode || 'auto';
   const targetUserId = typeof userId === 'object' ? null : userId;
 
-  const whereClause = targetUserId ? "WHERE status = 'active' AND user_id = ?" : "WHERE status = 'active'";
   const activePlans = targetUserId
-    ? db.prepare(`SELECT * FROM user_plans ${whereClause}`).all(targetUserId)
-    : db.prepare(`SELECT * FROM user_plans ${whereClause}`).all();
+    ? await db.all("SELECT * FROM user_plans WHERE status = 'active' AND user_id = ?", [targetUserId])
+    : await db.all("SELECT * FROM user_plans WHERE status = 'active'");
 
   const todayIST = getISTDateStr(new Date());
   const nowSql = new Date().toISOString().slice(0, 19).replace('T', ' ');
@@ -67,7 +67,7 @@ function creditDueDailyIncome(userId = null, options = {}) {
 
   for (const up of activePlans) {
     if (up.days_credited >= up.cycle_days) {
-      db.prepare("UPDATE user_plans SET status = 'completed' WHERE id = ?").run(up.id);
+      await db.run("UPDATE user_plans SET status = 'completed' WHERE id = ?", [up.id]);
       continue;
     }
 
@@ -87,49 +87,48 @@ function creditDueDailyIncome(userId = null, options = {}) {
     const newDaysCredited = up.days_credited + 1;
     const newStatus = newDaysCredited >= up.cycle_days ? 'completed' : 'active';
 
-    db.exec('BEGIN');
     try {
-      db.prepare(
-        `UPDATE user_plans
-         SET days_credited = ?, total_earned = total_earned + ?, status = ?, last_credited_at = ?
-         WHERE id = ?`
-      ).run(newDaysCredited, creditAmount, newStatus, nowSql, up.id);
-
-      db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').run(creditAmount, up.user_id);
-      recordTransaction(
-        up.user_id,
-        'daily_income',
-        'all',
-        creditAmount,
-        'credit',
-        `Daily Income (Day ${newDaysCredited}/${up.cycle_days}) - ${up.plan_title}`
-      );
-      db.exec('COMMIT');
+      await db.transaction(async (tx) => {
+        await tx.run(
+          `UPDATE user_plans
+           SET days_credited = ?, total_earned = total_earned + ?, status = ?, last_credited_at = ?
+           WHERE id = ?`,
+          [newDaysCredited, creditAmount, newStatus, nowSql, up.id]
+        );
+        await tx.run('UPDATE users SET balance = balance + ? WHERE id = ?', [creditAmount, up.user_id]);
+        await recordTransaction(
+          up.user_id,
+          'daily_income',
+          'all',
+          creditAmount,
+          'credit',
+          `Daily Income (Day ${newDaysCredited}/${up.cycle_days}) - ${up.plan_title}`,
+          tx
+        );
+      });
       totalCreditedCount += 1;
-    } catch (err) {
-      db.exec('ROLLBACK');
+    } catch (_err) {
+      // Skip failed row so remaining plans still process
     }
   }
 
   return totalCreditedCount;
 }
 
-function getTeamData(userId) {
-  const l1 = db
-    .prepare(
-      `SELECT u.id, u.name, u.phone, u.vip_level, u.created_at,
-              COALESCE((SELECT SUM(d.amount) FROM deposits d WHERE d.user_id = u.id AND d.status = 'approved'), 0) AS total_recharge
-       FROM users u WHERE u.referred_by = ? ORDER BY u.id DESC`
-    )
-    .all(userId);
+async function getTeamData(userId) {
+  const l1 = await db.all(
+    `SELECT u.id, u.name, u.phone, u.vip_level, u.created_at,
+            COALESCE((SELECT SUM(d.amount) FROM deposits d WHERE d.user_id = u.id AND d.status = 'approved'), 0) AS total_recharge
+     FROM users u WHERE u.referred_by = ? ORDER BY u.id DESC`,
+    [userId]
+  );
 
   const allMembers = l1.map((m) => ({ ...m, level: 1 }));
   const teamRecharge = allMembers.reduce((sum, m) => sum + (m.total_recharge || 0), 0);
-  const commissionRow = db
-    .prepare(
-      "SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE user_id = ? AND type = 'commission' AND description LIKE 'Level 1%'"
-    )
-    .get(userId);
+  const commissionRow = await db.get(
+    "SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE user_id = ? AND type = 'commission' AND description LIKE 'Level 1%'",
+    [userId]
+  );
 
   return {
     commission: commissionRow ? commissionRow.total : 0,
@@ -143,27 +142,26 @@ function getTodayDateStr() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function getTodayNewActiveMembersCount(userId) {
+async function getTodayNewActiveMembersCount(userId) {
   const today = getTodayDateStr();
-  // Active members = direct (Level 1) referrals who registered today and have at least 1 plan purchase or recharge > 0
-  const row = db
-    .prepare(
-      `SELECT COUNT(DISTINCT u.id) AS cnt
-       FROM users u
-       WHERE u.referred_by = ?
-         AND date(u.created_at) = ?
-         AND (u.total_recharge > 0 OR EXISTS (SELECT 1 FROM user_plans up WHERE up.user_id = u.id))`
-    )
-    .get(userId, today);
+  const row = await db.get(
+    `SELECT COUNT(DISTINCT u.id) AS cnt
+     FROM users u
+     WHERE u.referred_by = ?
+       AND DATE(u.created_at) = ?
+       AND (u.total_recharge > 0 OR EXISTS (SELECT 1 FROM user_plans up WHERE up.user_id = u.id))`,
+    [userId, today]
+  );
   return row ? row.cnt : 0;
 }
 
-function getMissionStatus(userId) {
+async function getMissionStatus(userId) {
   const today = getTodayDateStr();
-  const activeToday = getTodayNewActiveMembersCount(userId);
-  const claims = db
-    .prepare('SELECT tier_target FROM mission_claims WHERE user_id = ? AND claim_date = ?')
-    .all(userId, today);
+  const activeToday = await getTodayNewActiveMembersCount(userId);
+  const claims = await db.all('SELECT tier_target FROM mission_claims WHERE user_id = ? AND claim_date = ?', [
+    userId,
+    today,
+  ]);
   const claimedSet = new Set(claims.map((c) => c.tier_target));
 
   const tiers = MISSION_TIERS.map((t) => {

@@ -23,12 +23,12 @@ const upload = multer({
 });
 
 // Admin Login
-router.post('/login', (req, res) => {
+router.post('/login', async (req, res) => {
   const { username, password } = req.body || {};
   if (!username || !password) {
     return res.status(400).json({ ok: false, error: 'Username and password are required.' });
   }
-  const admin = db.prepare('SELECT * FROM admins WHERE username = ?').get(String(username).trim());
+  const admin = await db.get('SELECT * FROM admins WHERE username = ?', [String(username).trim()]);
   if (!admin || !verifyPassword(password, admin.password_hash)) {
     return res.status(401).json({ ok: false, error: 'Invalid admin credentials.' });
   }
@@ -38,11 +38,11 @@ router.post('/login', (req, res) => {
     .toISOString()
     .slice(0, 19)
     .replace('T', ' ');
-  db.prepare("INSERT INTO sessions (token, principal_id, role, expires_at) VALUES (?, ?, 'admin', ?)").run(
+  await db.run("INSERT INTO sessions (token, principal_id, role, expires_at) VALUES (?, ?, 'admin', ?)", [
     token,
     admin.id,
-    expiresAt
-  );
+    expiresAt,
+  ]);
 
   res.cookie('plix_admin_session', token, {
     httpOnly: true,
@@ -53,9 +53,9 @@ router.post('/login', (req, res) => {
   res.json({ ok: true, redirect: '/admin' });
 });
 
-router.post('/logout', (req, res) => {
+router.post('/logout', async (req, res) => {
   const token = req.cookies?.plix_admin_session;
-  if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+  if (token) await db.run('DELETE FROM sessions WHERE token = ?', [token]);
   res.clearCookie('plix_admin_session', { path: '/' });
   res.json({ ok: true, redirect: '/admin/login' });
 });
@@ -65,28 +65,28 @@ router.get('/me', requireAdminApi, (req, res) => {
 });
 
 // Dashboard Stats
-router.get('/stats', requireAdminApi, (_req, res) => {
-  const totalUsers = db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt;
-  const activeUsers = db.prepare("SELECT COUNT(*) AS cnt FROM users WHERE status = 'active'").get().cnt;
-  const totalBalance = db.prepare('SELECT COALESCE(SUM(balance), 0) AS s FROM users').get().s;
+router.get('/stats', requireAdminApi, async (_req, res) => {
+  const totalUsers = (await db.get('SELECT COUNT(*) AS cnt FROM users')).cnt;
+  const activeUsers = (await db.get("SELECT COUNT(*) AS cnt FROM users WHERE status = 'active'")).cnt;
+  const totalBalance = (await db.get('SELECT COALESCE(SUM(balance), 0) AS s FROM users')).s;
 
-  const approvedDeposits = db
-    .prepare("SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM deposits WHERE status = 'approved'")
-    .get();
-  const pendingDeposits = db
-    .prepare("SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM deposits WHERE status = 'pending'")
-    .get();
+  const approvedDeposits = await db.get(
+    "SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM deposits WHERE status = 'approved'"
+  );
+  const pendingDeposits = await db.get(
+    "SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM deposits WHERE status = 'pending'"
+  );
 
-  const approvedWithdrawals = db
-    .prepare("SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM withdrawals WHERE status = 'approved'")
-    .get();
-  const pendingWithdrawals = db
-    .prepare("SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM withdrawals WHERE status = 'pending'")
-    .get();
+  const approvedWithdrawals = await db.get(
+    "SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM withdrawals WHERE status = 'approved'"
+  );
+  const pendingWithdrawals = await db.get(
+    "SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM withdrawals WHERE status = 'pending'"
+  );
 
-  const activeInvestments = db
-    .prepare("SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM user_plans WHERE status = 'active'")
-    .get();
+  const activeInvestments = await db.get(
+    "SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM user_plans WHERE status = 'active'"
+  );
 
   res.json({
     ok: true,
@@ -109,49 +109,46 @@ router.get('/stats', requireAdminApi, (_req, res) => {
 });
 
 // Users
-router.get('/users', requireAdminApi, (req, res) => {
+router.get('/users', requireAdminApi, async (req, res) => {
   const q = String(req.query.q || '').trim();
   let users;
   if (q) {
     const like = `%${q}%`;
-    users = db
-      .prepare(
-        `SELECT id, name, phone, plain_password, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
-         FROM users WHERE phone LIKE ? OR name LIKE ? OR CAST(id AS TEXT) = ? OR referral_code LIKE ?
-         ORDER BY id DESC LIMIT 200`
-      )
-      .all(like, like, q, like);
+    users = await db.all(
+      `SELECT id, name, phone, plain_password, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
+       FROM users WHERE phone LIKE ? OR name LIKE ? OR CAST(id AS CHAR) = ? OR referral_code LIKE ?
+       ORDER BY id DESC LIMIT 200`,
+      [like, like, q, like]
+    );
   } else {
-    users = db
-      .prepare(
-        `SELECT id, name, phone, plain_password, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
-         FROM users ORDER BY id DESC LIMIT 200`
-      )
-      .all();
+    users = await db.all(
+      `SELECT id, name, phone, plain_password, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
+       FROM users ORDER BY id DESC LIMIT 200`
+    );
   }
   res.json({ ok: true, users });
 });
 
-router.patch('/users/:id', requireAdminApi, (req, res) => {
+router.patch('/users/:id', requireAdminApi, async (req, res) => {
   const userId = parseInt(req.params.id, 10);
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  const user = await db.get('SELECT * FROM users WHERE id = ?', [userId]);
   if (!user) return res.status(404).json({ ok: false, error: 'User not found.' });
 
   const { status, vip_level, name, balance_delta, balance_reason } = req.body || {};
   if (status && ['active', 'banned'].includes(status)) {
-    db.prepare('UPDATE users SET status = ? WHERE id = ?').run(status, userId);
+    await db.run('UPDATE users SET status = ? WHERE id = ?', [status, userId]);
   }
   if (vip_level) {
-    db.prepare('UPDATE users SET vip_level = ? WHERE id = ?').run(String(vip_level).trim(), userId);
+    await db.run('UPDATE users SET vip_level = ? WHERE id = ?', [String(vip_level).trim(), userId]);
   }
   if (name) {
-    db.prepare('UPDATE users SET name = ? WHERE id = ?').run(String(name).trim(), userId);
+    await db.run('UPDATE users SET name = ? WHERE id = ?', [String(name).trim(), userId]);
   }
   if (balance_delta !== undefined && balance_delta !== null && balance_delta !== '') {
     const delta = parseFloat(balance_delta);
     if (!Number.isNaN(delta) && delta !== 0) {
-      db.prepare('UPDATE users SET balance = MAX(0, balance + ?) WHERE id = ?').run(delta, userId);
-      recordTransaction(
+      await db.run('UPDATE users SET balance = GREATEST(0, balance + ?) WHERE id = ?', [delta, userId]);
+      await recordTransaction(
         userId,
         'admin_adjust',
         'all',
@@ -161,86 +158,80 @@ router.patch('/users/:id', requireAdminApi, (req, res) => {
       );
     }
   }
-  const updated = db
-    .prepare(
-      'SELECT id, name, phone, plain_password, referral_code, vip_level, balance, total_recharge, total_withdraw, status, created_at FROM users WHERE id = ?'
-    )
-    .get(userId);
+  const updated = await db.get(
+    'SELECT id, name, phone, plain_password, referral_code, vip_level, balance, total_recharge, total_withdraw, status, created_at FROM users WHERE id = ?',
+    [userId]
+  );
   res.json({ ok: true, user: updated });
 });
 
-router.post('/users/:id/reset-password', requireAdminApi, (req, res) => {
+router.post('/users/:id/reset-password', requireAdminApi, async (req, res) => {
   const userId = parseInt(req.params.id, 10);
   const newPass = String(req.body?.new_password || '').trim();
   if (newPass.length < 4) {
     return res.status(400).json({ ok: false, error: 'Password must be at least 4 characters.' });
   }
-  db.prepare('UPDATE users SET password_hash = ?, plain_password = ? WHERE id = ?').run(
+  await db.run('UPDATE users SET password_hash = ?, plain_password = ? WHERE id = ?', [
     hashPassword(newPass),
     newPass,
-    userId
-  );
+    userId,
+  ]);
   res.json({ ok: true, message: 'Password updated.' });
 });
 
-router.get('/users/:id/details', requireAdminApi, (req, res) => {
+router.get('/users/:id/details', requireAdminApi, async (req, res) => {
   const userId = parseInt(req.params.id, 10);
-  const user = db
-    .prepare(
-      `SELECT id, name, phone, plain_password, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
-       FROM users WHERE id = ?`
-    )
-    .get(userId);
+  const user = await db.get(
+    `SELECT id, name, phone, plain_password, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
+     FROM users WHERE id = ?`,
+    [userId]
+  );
   if (!user) return res.status(404).json({ ok: false, error: 'User not found.' });
 
   const upline = user.referred_by
-    ? db.prepare('SELECT id, name, phone, referral_code FROM users WHERE id = ?').get(user.referred_by)
+    ? await db.get('SELECT id, name, phone, referral_code FROM users WHERE id = ?', [user.referred_by])
     : null;
 
-  const plans = db.prepare('SELECT * FROM user_plans WHERE user_id = ? ORDER BY id DESC').all(userId);
-  const deposits = db
-    .prepare(
-      `SELECT id, amount, gateway, utr_ref, mch_order_no, gateway_order_no, status, admin_note, created_at, processed_at
-       FROM deposits WHERE user_id = ? ORDER BY id DESC`
-    )
-    .all(userId);
-  const withdrawals = db
-    .prepare(
-      `SELECT id, amount, fee, net_amount, realname, bank_account, ifsc, status, admin_note, created_at, processed_at
-       FROM withdrawals WHERE user_id = ? ORDER BY id DESC`
-    )
-    .all(userId);
-  const checkins = db
-    .prepare('SELECT id, code, reward, created_at FROM checkins WHERE user_id = ? ORDER BY id DESC')
-    .all(userId);
-  const transactions = db
-    .prepare(
-      `SELECT id, type, category, amount, direction, description, created_at
-       FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 200`
-    )
-    .all(userId);
+  const plans = await db.all('SELECT * FROM user_plans WHERE user_id = ? ORDER BY id DESC', [userId]);
+  const deposits = await db.all(
+    `SELECT id, amount, gateway, utr_ref, mch_order_no, gateway_order_no, status, admin_note, created_at, processed_at
+     FROM deposits WHERE user_id = ? ORDER BY id DESC`,
+    [userId]
+  );
+  const withdrawals = await db.all(
+    `SELECT id, amount, fee, net_amount, realname, bank_account, ifsc, status, admin_note, created_at, processed_at
+     FROM withdrawals WHERE user_id = ? ORDER BY id DESC`,
+    [userId]
+  );
+  const checkins = await db.all('SELECT id, code, reward, created_at FROM checkins WHERE user_id = ? ORDER BY id DESC', [
+    userId,
+  ]);
+  const transactions = await db.all(
+    `SELECT id, type, category, amount, direction, description, created_at
+     FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 200`,
+    [userId]
+  );
 
-  const fetchDownline = (parentIds, level) => {
+  const fetchDownline = async (parentIds, level) => {
     if (!parentIds.length) return [];
     const ph = parentIds.map(() => '?').join(',');
-    return db
-      .prepare(
-        `SELECT u.id, u.name, u.phone, u.referral_code, u.referred_by, u.vip_level, u.status, u.created_at,
-                ? AS level,
-                COALESCE((SELECT SUM(d.amount) FROM deposits d WHERE d.user_id = u.id AND d.status = 'approved'), 0) AS approved_deposit,
-                COALESCE((SELECT COUNT(*) FROM deposits d WHERE d.user_id = u.id AND d.status = 'approved'), 0) AS deposit_count,
-                COALESCE((SELECT COUNT(*) FROM user_plans up WHERE up.user_id = u.id), 0) AS plans_count,
-                COALESCE((SELECT SUM(up.amount) FROM user_plans up WHERE up.user_id = u.id), 0) AS total_invested
-         FROM users u
-         WHERE u.referred_by IN (${ph})
-         ORDER BY u.id DESC`
-      )
-      .all(level, ...parentIds);
+    return db.all(
+      `SELECT u.id, u.name, u.phone, u.referral_code, u.referred_by, u.vip_level, u.status, u.created_at,
+              ? AS level,
+              COALESCE((SELECT SUM(d.amount) FROM deposits d WHERE d.user_id = u.id AND d.status = 'approved'), 0) AS approved_deposit,
+              COALESCE((SELECT COUNT(*) FROM deposits d WHERE d.user_id = u.id AND d.status = 'approved'), 0) AS deposit_count,
+              COALESCE((SELECT COUNT(*) FROM user_plans up WHERE up.user_id = u.id), 0) AS plans_count,
+              COALESCE((SELECT SUM(up.amount) FROM user_plans up WHERE up.user_id = u.id), 0) AS total_invested
+       FROM users u
+       WHERE u.referred_by IN (${ph})
+       ORDER BY u.id DESC`,
+      [level, ...parentIds]
+    );
   };
 
-  const l1 = fetchDownline([userId], 1);
-  const l2 = fetchDownline(l1.map((u) => u.id), 2);
-  const l3 = fetchDownline(l2.map((u) => u.id), 3);
+  const l1 = await fetchDownline([userId], 1);
+  const l2 = await fetchDownline(l1.map((u) => u.id), 2);
+  const l3 = await fetchDownline(l2.map((u) => u.id), 3);
   const team = [...l1, ...l2, ...l3];
 
   const sumBy = (arr, fn) => arr.reduce((acc, item) => acc + (Number(fn(item)) || 0), 0);
@@ -298,12 +289,12 @@ router.get('/users/:id/details', requireAdminApi, (req, res) => {
 });
 
 // Plans
-router.get('/plans', requireAdminApi, (_req, res) => {
-  const plans = db.prepare('SELECT * FROM plans ORDER BY is_vip ASC, sort_order ASC, id ASC').all();
+router.get('/plans', requireAdminApi, async (_req, res) => {
+  const plans = await db.all('SELECT * FROM plans ORDER BY is_vip ASC, sort_order ASC, id ASC');
   res.json({ ok: true, plans });
 });
 
-router.post('/plans', requireAdminApi, upload.single('image'), (req, res) => {
+router.post('/plans', requireAdminApi, upload.single('image'), async (req, res) => {
   const { title, price, daily_income, cycle_days, total_income, is_vip, badge, sort_order, image_url } = req.body || {};
   if (!title || !price || !daily_income || !cycle_days) {
     return res.status(400).json({ ok: false, error: 'Title, price, daily income, and cycle days are required.' });
@@ -314,12 +305,10 @@ router.post('/plans', requireAdminApi, upload.single('image'), (req, res) => {
   const t = total_income ? parseFloat(total_income) : d * c;
   const img = req.file ? `/img/${req.file.filename}` : image_url || '/img/1792580372_IMG_5414.jpeg';
 
-  const info = db
-    .prepare(
-      `INSERT INTO plans (title, price, daily_income, cycle_days, total_income, is_vip, image_url, badge, status, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`
-    )
-    .run(
+  const info = await db.run(
+    `INSERT INTO plans (title, price, daily_income, cycle_days, total_income, is_vip, image_url, badge, status, sort_order)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+    [
       String(title).trim(),
       p,
       d,
@@ -328,15 +317,16 @@ router.post('/plans', requireAdminApi, upload.single('image'), (req, res) => {
       is_vip === 'yes' ? 'yes' : 'no',
       img,
       String(badge || '').trim(),
-      parseInt(sort_order || '10', 10)
-    );
-  const created = db.prepare('SELECT * FROM plans WHERE id = ?').get(info.lastInsertRowid);
+      parseInt(sort_order || '10', 10),
+    ]
+  );
+  const created = await db.get('SELECT * FROM plans WHERE id = ?', [info.lastInsertRowid]);
   res.json({ ok: true, plan: created });
 });
 
-router.put('/plans/:id', requireAdminApi, upload.single('image'), (req, res) => {
+router.put('/plans/:id', requireAdminApi, upload.single('image'), async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  const existing = db.prepare('SELECT * FROM plans WHERE id = ?').get(id);
+  const existing = await db.get('SELECT * FROM plans WHERE id = ?', [id]);
   if (!existing) return res.status(404).json({ ok: false, error: 'Plan not found.' });
 
   const b = req.body || {};
@@ -358,28 +348,29 @@ router.put('/plans/:id', requireAdminApi, upload.single('image'), (req, res) => 
     image_url = b.image_url;
   }
 
-  db.prepare(
+  await db.run(
     `UPDATE plans
      SET title = ?, price = ?, daily_income = ?, cycle_days = ?, total_income = ?, is_vip = ?, image_url = ?, badge = ?, status = ?, sort_order = ?
-     WHERE id = ?`
-  ).run(title, price, daily_income, cycle_days, total_income, is_vip, image_url, badge, status, sort_order, id);
+     WHERE id = ?`,
+    [title, price, daily_income, cycle_days, total_income, is_vip, image_url, badge, status, sort_order, id]
+  );
 
-  res.json({ ok: true, plan: db.prepare('SELECT * FROM plans WHERE id = ?').get(id) });
+  res.json({ ok: true, plan: await db.get('SELECT * FROM plans WHERE id = ?', [id]) });
 });
 
-router.delete('/plans/:id', requireAdminApi, (req, res) => {
+router.delete('/plans/:id', requireAdminApi, async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  const hasPurchases = db.prepare('SELECT COUNT(*) AS cnt FROM user_plans WHERE plan_id = ?').get(id).cnt;
-  if (hasPurchases > 0) {
-    db.prepare("UPDATE plans SET status = 'inactive' WHERE id = ?").run(id);
+  const row = await db.get('SELECT COUNT(*) AS cnt FROM user_plans WHERE plan_id = ?', [id]);
+  if ((row?.cnt || 0) > 0) {
+    await db.run("UPDATE plans SET status = 'inactive' WHERE id = ?", [id]);
     return res.json({ ok: true, message: 'Plan has existing purchases; marked inactive.' });
   }
-  db.prepare('DELETE FROM plans WHERE id = ?').run(id);
+  await db.run('DELETE FROM plans WHERE id = ?', [id]);
   res.json({ ok: true, message: 'Plan deleted.' });
 });
 
 // Deposits
-router.get('/deposits', requireAdminApi, (req, res) => {
+router.get('/deposits', requireAdminApi, async (req, res) => {
   const status = String(req.query.status || 'all');
   const where = status !== 'all' ? 'WHERE d.status = ?' : '';
   const sql = `
@@ -389,7 +380,7 @@ router.get('/deposits', requireAdminApi, (req, res) => {
     ${where}
     ORDER BY d.id DESC LIMIT 300
   `;
-  const rows = status !== 'all' ? db.prepare(sql).all(status) : db.prepare(sql).all();
+  const rows = status !== 'all' ? await db.all(sql, [status]) : await db.all(sql);
   res.json({ ok: true, deposits: rows });
 });
 
@@ -408,7 +399,7 @@ router.post('/deposits/:id/reject', requireAdminApi, (_req, res) => {
 });
 
 // Withdrawals
-router.get('/withdrawals', requireAdminApi, (req, res) => {
+router.get('/withdrawals', requireAdminApi, async (req, res) => {
   const status = String(req.query.status || 'all');
   const where = status !== 'all' ? 'WHERE w.status = ?' : '';
   const sql = `
@@ -418,64 +409,72 @@ router.get('/withdrawals', requireAdminApi, (req, res) => {
     ${where}
     ORDER BY w.id DESC LIMIT 300
   `;
-  const rows = status !== 'all' ? db.prepare(sql).all(status) : db.prepare(sql).all();
+  const rows = status !== 'all' ? await db.all(sql, [status]) : await db.all(sql);
   res.json({ ok: true, withdrawals: rows });
 });
 
-router.post('/withdrawals/:id/approve', requireAdminApi, (req, res) => {
+router.post('/withdrawals/:id/approve', requireAdminApi, async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  const w = db.prepare('SELECT * FROM withdrawals WHERE id = ?').get(id);
+  const w = await db.get('SELECT * FROM withdrawals WHERE id = ?', [id]);
   if (!w) return res.status(404).json({ ok: false, error: 'Withdrawal not found.' });
   if (w.status !== 'pending') {
     return res.status(400).json({ ok: false, error: `Withdrawal already ${w.status}.` });
   }
 
   const note = String(req.body?.note || 'Paid via IMPS/NEFT').trim();
-  db.exec('BEGIN');
   try {
-    db.prepare(
-      "UPDATE withdrawals SET status = 'approved', admin_note = ?, processed_at = CURRENT_TIMESTAMP WHERE id = ?"
-    ).run(note, id);
-    db.prepare('UPDATE users SET total_withdraw = total_withdraw + ? WHERE id = ?').run(w.amount, w.user_id);
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
+    await db.transaction(async (tx) => {
+      await tx.run(
+        "UPDATE withdrawals SET status = 'approved', admin_note = ?, processed_at = CURRENT_TIMESTAMP WHERE id = ?",
+        [note, id]
+      );
+      await tx.run('UPDATE users SET total_withdraw = total_withdraw + ? WHERE id = ?', [w.amount, w.user_id]);
+    });
+  } catch (_err) {
     return res.status(500).json({ ok: false, error: 'Failed to approve withdrawal.' });
   }
   res.json({ ok: true, message: `Withdrawal #${id} marked approved.` });
 });
 
-router.post('/withdrawals/:id/reject', requireAdminApi, (req, res) => {
+router.post('/withdrawals/:id/reject', requireAdminApi, async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  const w = db.prepare('SELECT * FROM withdrawals WHERE id = ?').get(id);
+  const w = await db.get('SELECT * FROM withdrawals WHERE id = ?', [id]);
   if (!w) return res.status(404).json({ ok: false, error: 'Withdrawal not found.' });
   if (w.status !== 'pending') {
     return res.status(400).json({ ok: false, error: `Withdrawal already ${w.status}.` });
   }
 
   const note = String(req.body?.note || 'Rejected & refunded').trim();
-  db.exec('BEGIN');
   try {
-    db.prepare(
-      "UPDATE withdrawals SET status = 'rejected', admin_note = ?, processed_at = CURRENT_TIMESTAMP WHERE id = ?"
-    ).run(note, id);
-    db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').run(w.amount, w.user_id);
-    recordTransaction(w.user_id, 'withdraw', 'all', w.amount, 'credit', `Withdrawal #${id} Rejected (Refunded)`);
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
+    await db.transaction(async (tx) => {
+      await tx.run(
+        "UPDATE withdrawals SET status = 'rejected', admin_note = ?, processed_at = CURRENT_TIMESTAMP WHERE id = ?",
+        [note, id]
+      );
+      await tx.run('UPDATE users SET balance = balance + ? WHERE id = ?', [w.amount, w.user_id]);
+      await recordTransaction(
+        w.user_id,
+        'withdraw',
+        'all',
+        w.amount,
+        'credit',
+        `Withdrawal #${id} Rejected (Refunded)`,
+        tx
+      );
+    });
+  } catch (_err) {
     return res.status(500).json({ ok: false, error: 'Failed to reject withdrawal.' });
   }
   res.json({ ok: true, message: `Withdrawal #${id} rejected and ₹${w.amount} refunded.` });
 });
 
 // Check-in Codes
-router.get('/checkin-codes', requireAdminApi, (_req, res) => {
-  const codes = db.prepare('SELECT * FROM checkin_codes ORDER BY id DESC').all();
+router.get('/checkin-codes', requireAdminApi, async (_req, res) => {
+  const codes = await db.all('SELECT * FROM checkin_codes ORDER BY id DESC');
   res.json({ ok: true, codes });
 });
 
-router.post('/checkin-codes', requireAdminApi, (req, res) => {
+router.post('/checkin-codes', requireAdminApi, async (req, res) => {
   const code = String(req.body?.code || '').trim().toUpperCase();
   const minReward = parseFloat(req.body?.min_reward || '15');
   const maxReward = parseFloat(req.body?.max_reward || '500');
@@ -483,104 +482,105 @@ router.post('/checkin-codes', requireAdminApi, (req, res) => {
   if (!code) return res.status(400).json({ ok: false, error: 'Code is required.' });
 
   try {
-    const info = db
-      .prepare('INSERT INTO checkin_codes (code, min_reward, max_reward, fixed_reward, is_active) VALUES (?, ?, ?, ?, 1)')
-      .run(code, minReward, maxReward, fixedReward);
-    res.json({ ok: true, code: db.prepare('SELECT * FROM checkin_codes WHERE id = ?').get(info.lastInsertRowid) });
+    const info = await db.run(
+      'INSERT INTO checkin_codes (code, min_reward, max_reward, fixed_reward, is_active) VALUES (?, ?, ?, ?, 1)',
+      [code, minReward, maxReward, fixedReward]
+    );
+    res.json({ ok: true, code: await db.get('SELECT * FROM checkin_codes WHERE id = ?', [info.lastInsertRowid]) });
   } catch {
     res.status(409).json({ ok: false, error: 'Check-in code already exists.' });
   }
 });
 
-router.patch('/checkin-codes/:id', requireAdminApi, (req, res) => {
+router.patch('/checkin-codes/:id', requireAdminApi, async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  const existing = db.prepare('SELECT * FROM checkin_codes WHERE id = ?').get(id);
+  const existing = await db.get('SELECT * FROM checkin_codes WHERE id = ?', [id]);
   if (!existing) return res.status(404).json({ ok: false, error: 'Code not found.' });
   const nextActive = existing.is_active ? 0 : 1;
-  db.prepare('UPDATE checkin_codes SET is_active = ? WHERE id = ?').run(nextActive, id);
+  await db.run('UPDATE checkin_codes SET is_active = ? WHERE id = ?', [nextActive, id]);
   res.json({ ok: true, is_active: nextActive });
 });
 
 // Settings
-router.get('/settings', requireAdminApi, (_req, res) => {
-  res.json({ ok: true, settings: getAllSettings() });
+router.get('/settings', requireAdminApi, async (_req, res) => {
+  res.json({ ok: true, settings: await getAllSettings() });
 });
 
-router.put('/settings', requireAdminApi, (req, res) => {
+router.put('/settings', requireAdminApi, async (req, res) => {
   const updates = req.body || {};
-  const upsert = db.prepare(
-    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
-  );
   for (const [k, v] of Object.entries(updates)) {
-    upsert.run(k, String(v));
+    await db.run('INSERT INTO settings (`key`, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)', [
+      k,
+      String(v),
+    ]);
   }
-  res.json({ ok: true, settings: getAllSettings() });
+  res.json({ ok: true, settings: await getAllSettings() });
 });
 
-router.post('/settings/qr', requireAdminApi, upload.single('qr_image'), (req, res) => {
-  const upsert = db.prepare(
-    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
-  );
+router.post('/settings/qr', requireAdminApi, upload.single('qr_image'), async (req, res) => {
   if (req.body?.remove_qr === '1') {
-    upsert.run('upi_qr_image', '');
+    await db.run('INSERT INTO settings (`key`, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)', [
+      'upi_qr_image',
+      '',
+    ]);
     return res.json({ ok: true, upi_qr_image: '' });
   }
   if (!req.file) {
     return res.status(400).json({ ok: false, error: 'Please select a QR image file.' });
   }
   const url = `/img/${req.file.filename}`;
-  upsert.run('upi_qr_image', url);
+  await db.run('INSERT INTO settings (`key`, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)', [
+    'upi_qr_image',
+    url,
+  ]);
   res.json({ ok: true, upi_qr_image: url });
 });
 
-router.post('/credit-daily-income', requireAdminApi, (_req, res) => {
-  const credited = creditDueDailyIncome(null, { mode: 'manual' });
+router.post('/credit-daily-income', requireAdminApi, async (_req, res) => {
+  const credited = await creditDueDailyIncome(null, { mode: 'manual' });
   res.json({
     ok: true,
     credited_cycles: credited,
-    message: credited > 0
-      ? `Credited daily income for ${credited} active plan(s)!`
-      : 'All active plans have already been credited for today.',
+    message:
+      credited > 0
+        ? `Credited daily income for ${credited} active plan(s)!`
+        : 'All active plans have already been credited for today.',
   });
 });
 
 // Reports
-router.get('/reports/summary', requireAdminApi, (req, res) => {
+router.get('/reports/summary', requireAdminApi, async (req, res) => {
   const from = req.query.from || '2000-01-01';
   const to = req.query.to || '2099-12-31';
 
-  const deposits = db
-    .prepare(
-      `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
-       FROM deposits WHERE status = 'approved' AND date(created_at) BETWEEN ? AND ?`
-    )
-    .get(from, to);
+  const deposits = await db.get(
+    `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
+     FROM deposits WHERE status = 'approved' AND DATE(created_at) BETWEEN ? AND ?`,
+    [from, to]
+  );
 
-  const withdrawals = db
-    .prepare(
-      `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total, COALESCE(SUM(fee), 0) AS total_fee
-       FROM withdrawals WHERE status = 'approved' AND date(created_at) BETWEEN ? AND ?`
-    )
-    .get(from, to);
+  const withdrawals = await db.get(
+    `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total, COALESCE(SUM(fee), 0) AS total_fee
+     FROM withdrawals WHERE status = 'approved' AND DATE(created_at) BETWEEN ? AND ?`,
+    [from, to]
+  );
 
-  const planSales = db
-    .prepare(
-      `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
-       FROM user_plans WHERE date(created_at) BETWEEN ? AND ?`
-    )
-    .get(from, to);
+  const planSales = await db.get(
+    `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
+     FROM user_plans WHERE DATE(created_at) BETWEEN ? AND ?`,
+    [from, to]
+  );
 
-  const txBreakdown = db
-    .prepare(
-      `SELECT type, direction, COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
-       FROM transactions WHERE date(created_at) BETWEEN ? AND ?
-       GROUP BY type, direction`
-    )
-    .all(from, to);
+  const txBreakdown = await db.all(
+    `SELECT type, direction, COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
+     FROM transactions WHERE DATE(created_at) BETWEEN ? AND ?
+     GROUP BY type, direction`,
+    [from, to]
+  );
 
-  const newUsers = db
-    .prepare(`SELECT COUNT(*) AS cnt FROM users WHERE date(created_at) BETWEEN ? AND ?`)
-    .get(from, to).cnt;
+  const newUsers = (
+    await db.get('SELECT COUNT(*) AS cnt FROM users WHERE DATE(created_at) BETWEEN ? AND ?', [from, to])
+  ).cnt;
 
   res.json({
     ok: true,
@@ -606,29 +606,23 @@ function toCsv(rows) {
   return [headers.join(','), ...rows.map((r) => headers.map((h) => escape(r[h])).join(','))].join('\n');
 }
 
-router.get('/reports/export', requireAdminApi, (req, res) => {
+router.get('/reports/export', requireAdminApi, async (req, res) => {
   const type = String(req.query.type || 'deposits');
   let rows = [];
   if (type === 'users') {
-    rows = db
-      .prepare(
-        'SELECT id, name, phone, referral_code, vip_level, balance, total_recharge, total_withdraw, status, created_at FROM users ORDER BY id DESC'
-      )
-      .all();
+    rows = await db.all(
+      'SELECT id, name, phone, referral_code, vip_level, balance, total_recharge, total_withdraw, status, created_at FROM users ORDER BY id DESC'
+    );
   } else if (type === 'withdrawals') {
-    rows = db
-      .prepare(
-        'SELECT w.id, w.user_id, u.phone, w.amount, w.fee, w.net_amount, w.realname, w.bank_account, w.ifsc, w.status, w.created_at FROM withdrawals w JOIN users u ON u.id = w.user_id ORDER BY w.id DESC'
-      )
-      .all();
+    rows = await db.all(
+      'SELECT w.id, w.user_id, u.phone, w.amount, w.fee, w.net_amount, w.realname, w.bank_account, w.ifsc, w.status, w.created_at FROM withdrawals w JOIN users u ON u.id = w.user_id ORDER BY w.id DESC'
+    );
   } else if (type === 'transactions') {
-    rows = db.prepare('SELECT * FROM transactions ORDER BY id DESC LIMIT 2000').all();
+    rows = await db.all('SELECT * FROM transactions ORDER BY id DESC LIMIT 2000');
   } else {
-    rows = db
-      .prepare(
-        'SELECT d.id, d.user_id, u.phone, d.amount, d.gateway, d.utr_ref, d.status, d.created_at FROM deposits d JOIN users u ON u.id = d.user_id ORDER BY d.id DESC'
-      )
-      .all();
+    rows = await db.all(
+      'SELECT d.id, d.user_id, u.phone, d.amount, d.gateway, d.utr_ref, d.status, d.created_at FROM deposits d JOIN users u ON u.id = d.user_id ORDER BY d.id DESC'
+    );
   }
   const csv = toCsv(rows);
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
