@@ -560,10 +560,12 @@ router.post('/withdraw', requireUserApi, async (req, res) => {
 
   const todayIST = getISTDateStr(new Date());
   const recentWithdrawals = await db.all(
-    "SELECT id, created_at FROM withdrawals WHERE user_id = ? AND status != 'rejected' ORDER BY id DESC LIMIT 10",
+    "SELECT id, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS age_sec FROM withdrawals WHERE user_id = ? AND status != 'rejected' ORDER BY id DESC LIMIT 10",
     [req.user.id]
   );
-  if (recentWithdrawals.some((w) => getISTDateStr(w.created_at) === todayIST)) {
+  if (
+    recentWithdrawals.some((w) => getISTDateStr(new Date(Date.now() - Number(w.age_sec || 0) * 1000)) === todayIST)
+  ) {
     return res.status(400).json({
       ok: false,
       error: 'You can only make 1 withdrawal per day. Please try again tomorrow.',
@@ -629,10 +631,10 @@ router.post('/withdraw', requireUserApi, async (req, res) => {
         throw Object.assign(new Error('Insufficient withdrawable balance.'), { statusCode: 400 });
       }
       const latestWds = await tx.all(
-        "SELECT id, created_at FROM withdrawals WHERE user_id = ? AND status != 'rejected' ORDER BY id DESC LIMIT 10",
+        "SELECT id, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS age_sec FROM withdrawals WHERE user_id = ? AND status != 'rejected' ORDER BY id DESC LIMIT 10",
         [req.user.id]
       );
-      if (latestWds.some((w) => getISTDateStr(w.created_at) === todayIST)) {
+      if (latestWds.some((w) => getISTDateStr(new Date(Date.now() - Number(w.age_sec || 0) * 1000)) === todayIST)) {
         throw Object.assign(new Error('You can only make 1 withdrawal per day. Please try again tomorrow.'), {
           statusCode: 400,
         });
