@@ -52,16 +52,17 @@ async function runMidnightDailyIncomeJob() {
 
 async function startServer() {
   await initDb();
-  await runMidnightDailyIncomeJob();
-  await reconcilePendingDeposits().catch(() => {});
-  setInterval(runMidnightDailyIncomeJob, 60 * 1000);
-  setInterval(() => reconcilePendingDeposits().catch(() => {}), 2 * 60 * 1000);
 
   app.listen(PORT, () => {
     console.log(`PLIX server running at http://localhost:${PORT} (MySQL)`);
     console.log(`User App Login: http://localhost:${PORT}/h5/pages/reset/login`);
     console.log(`Admin Panel Login: http://localhost:${PORT}/piksa-manage-area/login`);
   });
+
+  runMidnightDailyIncomeJob();
+  reconcilePendingDeposits().catch(() => {});
+  setInterval(runMidnightDailyIncomeJob, 60 * 1000);
+  setInterval(() => reconcilePendingDeposits().catch(() => {}), 2 * 60 * 1000);
 }
 
 startServer().catch((err) => {

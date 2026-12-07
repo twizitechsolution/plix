@@ -5,7 +5,7 @@ const multer = require('multer');
 const { db, getAllSettings } = require('../db');
 const { hashPassword, verifyPassword, generateToken } = require('../auth');
 const { requireAdminApi } = require('../middleware');
-const { recordTransaction, creditDueDailyIncome, reconcilePendingDeposits } = require('../services/finance');
+const { recordTransaction, creditDueDailyIncome } = require('../services/finance');
 
 const router = express.Router();
 
@@ -395,9 +395,8 @@ router.delete('/plans/:id', requireAdminApi, async (req, res) => {
   res.json({ ok: true, message: 'Plan deleted.' });
 });
 
-// Deposits (20 per page + search/filter + auto-reconcile >1h pending)
+// Deposits (20 per page + search/filter; background job handles >1h pending expiry)
 router.get('/deposits', requireAdminApi, async (req, res) => {
-  await reconcilePendingDeposits().catch(() => {});
   const status = String(req.query.status || 'all');
   const q = String(req.query.q || '').trim();
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || '20', 10) || 20));

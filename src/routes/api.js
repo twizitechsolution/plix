@@ -12,7 +12,6 @@ const {
   getTeamData,
   getTodayDateStr,
   getMissionStatus,
-  reconcilePendingDeposits,
 } = require('../services/finance');
 const { createPayinOrder, verifySign } = require('../services/watchpay');
 
@@ -818,7 +817,6 @@ router.get('/profit', requireUserApi, async (req, res) => {
   const tab = String(req.query.tab || 'all').toLowerCase();
   let rows;
   if (tab === 'recharge') {
-    await reconcilePendingDeposits().catch(() => {});
     rows = (
       await db.all(
         'SELECT id, amount, gateway, utr_ref, status, admin_note, created_at FROM deposits WHERE user_id = ? ORDER BY id DESC',

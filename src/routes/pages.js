@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const { db, getAllSettings } = require('../db');
 const { generateToken } = require('../auth');
 const { getSessionUser, requireUserPage, getSessionAdmin, requireAdminPage } = require('../middleware');
-const { getTeamData, getMissionStatus, reconcilePendingDeposits } = require('../services/finance');
+const { getTeamData, getMissionStatus } = require('../services/finance');
 
 const router = express.Router();
 const VIEWS_DIR = path.join(__dirname, '..', '..', 'views');
@@ -208,7 +208,6 @@ router.get('/app/profit', requireUserPage, async (req, res) => {
   const tab = String(req.query.tab || 'all').toLowerCase();
   let rows;
   if (tab === 'recharge') {
-    await reconcilePendingDeposits().catch(() => {});
     rows = (
       await db.all('SELECT id, amount, gateway, utr_ref, status, admin_note, created_at FROM deposits WHERE user_id = ? ORDER BY id DESC', [
         req.user.id,

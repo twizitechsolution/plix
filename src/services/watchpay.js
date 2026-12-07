@@ -97,7 +97,7 @@ async function queryPayinOrder(mchOrderNo) {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: formBody,
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(2500),
       });
       if (res.status === 404) continue;
       const data = await res.json().catch(() => null);
