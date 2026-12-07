@@ -1,4 +1,5 @@
 const { db, getSetting } = require('../db');
+const { queryPayinOrder } = require('./watchpay');
 
 const MISSION_TIERS = [
   { target: 3, reward: 50 },
@@ -192,6 +193,62 @@ async function getMissionStatus(userId) {
   };
 }
 
+async function reconcilePendingDeposits() {
+  const stale = await db.all(
+    `SELECT * FROM deposits
+     WHERE status = 'pending' AND created_at <= DATE_SUB(NOW(), INTERVAL 60 MINUTE)
+     ORDER BY id ASC LIMIT 50`
+  );
+  if (!stale.length) return { approved: 0, failed: 0 };
+
+  let approved = 0;
+  let failed = 0;
+
+  for (const dep of stale) {
+    let paidInfo = { paid: false };
+    if (dep.gateway === 'watchpay' && dep.mch_order_no) {
+      paidInfo = await queryPayinOrder(dep.mch_order_no);
+    }
+
+    if (paidInfo.paid) {
+      const creditAmt = paidInfo.amount > 0 ? paidInfo.amount : dep.amount;
+      try {
+        await db.transaction(async (tx) => {
+          const upd = await tx.run(
+            "UPDATE deposits SET status = 'approved', utr_ref = ?, gateway_order_no = ?, admin_note = 'Auto-approved via WatchPay query', processed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
+            [paidInfo.orderNo || dep.utr_ref, paidInfo.orderNo || dep.gateway_order_no, dep.id]
+          );
+          if (upd.changes !== 1) return;
+          await tx.run('UPDATE users SET total_recharge = total_recharge + ? WHERE id = ?', [creditAmt, dep.user_id]);
+          await recordTransaction(
+            dep.user_id,
+            'recharge',
+            'recharge',
+            creditAmt,
+            'credit',
+            `WatchPay Recharge Approved (#${dep.id})`,
+            tx
+          );
+          const u = await tx.get('SELECT name, phone FROM users WHERE id = ?', [dep.user_id]);
+          const who = u ? `${u.name} (${u.phone})` : `User #${dep.user_id}`;
+          await distributeCommissions(dep.user_id, creditAmt, `Deposit ₹${creditAmt} by ${who}`, tx);
+          approved += 1;
+        });
+      } catch {
+        // Skip on transient lock error
+      }
+    } else {
+      const res = await db.run(
+        "UPDATE deposits SET status = 'failed', admin_note = 'Expired after 1 hour (unpaid)', processed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
+        [dep.id]
+      );
+      if (res.changes === 1) failed += 1;
+    }
+  }
+
+  return { approved, failed };
+}
+
 module.exports = {
   MISSION_TIERS,
   recordTransaction,
@@ -201,4 +258,5 @@ module.exports = {
   getTeamData,
   getTodayDateStr,
   getMissionStatus,
+  reconcilePendingDeposits,
 };

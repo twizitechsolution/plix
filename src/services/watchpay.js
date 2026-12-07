@@ -77,9 +77,51 @@ async function createPayinOrder({ mchOrderNo, amount, notifyUrl, pageUrl, goodsN
   };
 }
 
+async function queryPayinOrder(mchOrderNo) {
+  if (!mchOrderNo) return { paid: false };
+  const baseUrl = String(await getSetting('watchpay_base_url', 'https://interface.sskking.com')).replace(/\/+$/, '');
+  const mchId = String(await getSetting('watchpay_mch_id', '222887002')).trim();
+  const payinKey = String(await getSetting('watchpay_payin_key', '8979d78b437948f18c14628ff1ad5f41')).trim();
+
+  const payload = {
+    mch_id: mchId,
+    mch_order_no: mchOrderNo,
+    sign_type: 'MD5',
+  };
+  payload.sign = signParams(payload, payinKey);
+  const formBody = new URLSearchParams(payload).toString();
+
+  for (const endpoint of ['/query/pay', '/pay/query']) {
+    try {
+      const res = await fetch(`${baseUrl}${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: formBody,
+        signal: AbortSignal.timeout(5000),
+      });
+      if (res.status === 404) continue;
+      const data = await res.json().catch(() => null);
+      if (!data) continue;
+      if (data.sign && !verifySign(data, payinKey)) continue;
+      if (data.respCode === 'SUCCESS' && String(data.tradeResult) === '1') {
+        return {
+          paid: true,
+          amount: parseFloat(data.tradeAmount || data.amount || data.oriAmount || 0) || 0,
+          orderNo: String(data.orderNo || ''),
+        };
+      }
+      return { paid: false, raw: data };
+    } catch {
+      // Gateway timeout/unreachable -> treat as unpaid so stale orders expire cleanly
+    }
+  }
+  return { paid: false };
+}
+
 module.exports = {
   signParams,
   verifySign,
   formatOrderDateIST,
   createPayinOrder,
+  queryPayinOrder,
 };

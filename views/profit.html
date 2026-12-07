@@ -152,6 +152,9 @@
       if (s === 'pending') {
         return `<span class="status-badge st-pending"><i class="fa-regular fa-clock"></i> Pending</span>`;
       }
+      if (s === 'failed') {
+        return `<span class="status-badge st-rejected"><i class="fa-solid fa-circle-xmark"></i> Failed</span>`;
+      }
       if (s === 'rejected' || s === 'cancelled') {
         return `<span class="status-badge st-rejected"><i class="fa-solid fa-circle-xmark"></i> Rejected</span>`;
       }

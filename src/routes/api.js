@@ -8,9 +8,11 @@ const {
   MISSION_TIERS,
   recordTransaction,
   distributeCommissions,
+  getISTDateStr,
   getTeamData,
   getTodayDateStr,
   getMissionStatus,
+  reconcilePendingDeposits,
 } = require('../services/finance');
 const { createPayinOrder, verifySign } = require('../services/watchpay');
 
@@ -556,6 +558,18 @@ router.post('/withdraw', requireUserApi, async (req, res) => {
     return res.status(400).json({ ok: false, error: `Withdrawal amount must be between ₹${minW} and ₹${maxW}.` });
   }
 
+  const todayIST = getISTDateStr(new Date());
+  const recentWithdrawals = await db.all(
+    "SELECT id, created_at FROM withdrawals WHERE user_id = ? AND status != 'rejected' ORDER BY id DESC LIMIT 10",
+    [req.user.id]
+  );
+  if (recentWithdrawals.some((w) => getISTDateStr(w.created_at) === todayIST)) {
+    return res.status(400).json({
+      ok: false,
+      error: 'You can only make 1 withdrawal per day. Please try again tomorrow.',
+    });
+  }
+
   const freshUser = await db.get('SELECT balance, commission_balance FROM users WHERE id = ?', [req.user.id]);
   if (freshUser.balance < amount) {
     return res.status(400).json({ ok: false, error: 'Insufficient withdrawable balance.' });
@@ -563,37 +577,69 @@ router.post('/withdraw', requireUserApi, async (req, res) => {
 
   const commBal = Number(freshUser.commission_balance || 0);
   if (requirePlan) {
-    const vipRow = await db.get(
-      `SELECT COUNT(*) AS cnt FROM user_plans up
+    const vipPlans = await db.all(
+      "SELECT id, title, price, sort_order FROM plans WHERE is_vip = 'yes' AND status = 'active' ORDER BY sort_order ASC, price ASC, id ASC"
+    );
+    const ownedRows = await db.all(
+      `SELECT DISTINCT p.id FROM user_plans up
        JOIN plans p ON p.id = up.plan_id
        WHERE up.user_id = ? AND p.is_vip = 'yes'`,
       [req.user.id]
     );
-    const hasVip = (vipRow?.cnt || 0) > 0;
-    if (!hasVip) {
-      if (commBal <= 0) {
-        return res.status(400).json({
-          ok: false,
-          code: 'VIP_REQUIRED',
-          error: 'You must to buy VIP plan',
-        });
+    const ownedIds = new Set(ownedRows.map((r) => r.id));
+
+    let requiredVip = null;
+    if (vipPlans.length > 0) {
+      let maxOwnedIdx = -1;
+      vipPlans.forEach((p, idx) => {
+        if (ownedIds.has(p.id)) maxOwnedIdx = idx;
+      });
+      if (maxOwnedIdx === -1) {
+        requiredVip = vipPlans[0];
+      } else if (maxOwnedIdx < vipPlans.length - 1) {
+        requiredVip = vipPlans[maxOwnedIdx + 1];
       }
-      if (amount > commBal) {
-        return res.status(400).json({
-          ok: false,
-          code: 'VIP_REQUIRED',
-          error: `You can withdraw up to ₹${commBal.toFixed(2)} directly from Level Income without VIP. To withdraw more, please buy a VIP plan.`,
-        });
-      }
+    }
+
+    if (requiredVip && amount > commBal) {
+      const msg =
+        commBal > 0
+          ? `You can withdraw up to ₹${commBal.toFixed(2)} directly without VIP. To withdraw more, please purchase ${requiredVip.title} (₹${requiredVip.price}).`
+          : `You must purchase ${requiredVip.title} (₹${requiredVip.price}) to unlock withdrawals.`;
+      return res.status(400).json({
+        ok: false,
+        code: 'VIP_REQUIRED',
+        required_plan_id: requiredVip.id,
+        required_plan_title: requiredVip.title,
+        required_plan_price: requiredVip.price,
+        error: msg,
+      });
     }
   }
 
   const fee = Math.round(amount * (feePct / 100) * 100) / 100;
   const netAmount = Math.round((amount - fee) * 100) / 100;
-  const fromComm = Math.min(amount, commBal);
 
   try {
     await db.transaction(async (tx) => {
+      const lockedUser = await tx.get('SELECT balance, commission_balance FROM users WHERE id = ? FOR UPDATE', [
+        req.user.id,
+      ]);
+      if (!lockedUser || lockedUser.balance < amount) {
+        throw Object.assign(new Error('Insufficient withdrawable balance.'), { statusCode: 400 });
+      }
+      const latestWds = await tx.all(
+        "SELECT id, created_at FROM withdrawals WHERE user_id = ? AND status != 'rejected' ORDER BY id DESC LIMIT 10",
+        [req.user.id]
+      );
+      if (latestWds.some((w) => getISTDateStr(w.created_at) === todayIST)) {
+        throw Object.assign(new Error('You can only make 1 withdrawal per day. Please try again tomorrow.'), {
+          statusCode: 400,
+        });
+      }
+
+      const lockedCommBal = Number(lockedUser.commission_balance || 0);
+      const fromComm = Math.min(amount, lockedCommBal);
       await tx.run(
         'UPDATE users SET balance = balance - ?, commission_balance = GREATEST(0, commission_balance - ?) WHERE id = ?',
         [amount, fromComm, req.user.id]
@@ -613,7 +659,10 @@ router.post('/withdraw', requireUserApi, async (req, res) => {
         tx
       );
     });
-  } catch (_err) {
+  } catch (err) {
+    if (err && err.statusCode === 400) {
+      return res.status(400).json({ ok: false, error: err.message });
+    }
     return res.status(500).json({ ok: false, error: 'Failed to submit withdrawal.' });
   }
 
@@ -767,6 +816,7 @@ router.get('/profit', requireUserApi, async (req, res) => {
   const tab = String(req.query.tab || 'all').toLowerCase();
   let rows;
   if (tab === 'recharge') {
+    await reconcilePendingDeposits().catch(() => {});
     rows = (
       await db.all(
         'SELECT id, amount, gateway, utr_ref, status, admin_note, created_at FROM deposits WHERE user_id = ? ORDER BY id DESC',

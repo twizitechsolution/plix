@@ -101,7 +101,8 @@
           <li id="guideHours">Loading withdrawal hours...</li>
           <li id="guideFee">Loading fee details...</li>
           <li>Amounts are credited directly to your bound bank account via IMPS/NEFT.</li>
-          <li>Level Income can be withdrawn directly without any plan purchase; plan earnings require a VIP plan.</li>
+          <li>Only 1 withdrawal is allowed per user per day.</li>
+          <li>Level Income can be withdrawn directly without any plan purchase; plan earnings require VIP progression.</li>
         </ul>
       </div>
     </div>
@@ -117,12 +118,12 @@
       </div>
       <div style="padding:20px 16px;text-align:center;">
         <div style="font-size:38px;color:#9E1946;margin-bottom:8px;"><i class="fa-solid fa-lock"></i></div>
-        <h3 style="font-size:17px;font-weight:700;color:#1e1b4b;margin-bottom:6px;">You must to buy VIP plan</h3>
+        <h3 id="vipModalTitle" style="font-size:17px;font-weight:700;color:#1e1b4b;margin-bottom:6px;">You must to buy VIP plan</h3>
         <p id="vipModalDesc" style="font-size:13px;color:#64748b;">Please purchase a VIP plan first to unlock withdrawals.</p>
       </div>
       <div style="display:flex;gap:10px;padding:0 16px 16px;">
         <button type="button" onclick="document.getElementById('vipModal').style.display='none'" style="flex:1;height:42px;border-radius:10px;border:0;background:#FFF1F2;color:#9E1946;font-weight:600;cursor:pointer;">Close</button>
-        <button type="button" onclick="location.href='/app/home?tab=vip'" style="flex:1;height:42px;border-radius:10px;border:0;background:#9E1946;color:#fff;font-weight:600;cursor:pointer;">Buy VIP Plan</button>
+        <button id="vipModalActionBtn" type="button" onclick="location.href='/app/home?tab=vip'" style="flex:1;height:42px;border-radius:10px;border:0;background:#9E1946;color:#fff;font-weight:600;cursor:pointer;">Buy VIP Plan</button>
       </div>
     </div>
   </div>
@@ -189,10 +190,14 @@
           body: JSON.stringify({ amount: amtInput.value }),
         });
         if (!res.ok && res.code === 'VIP_REQUIRED') {
+          document.getElementById('vipModalTitle').textContent = res.required_plan_title
+            ? `Buy ${res.required_plan_title}`
+            : 'You must to buy VIP plan';
           document.getElementById('vipModalDesc').textContent =
-            res.error && res.error !== 'You must to buy VIP plan'
-              ? res.error
-              : 'Please purchase a VIP plan first to unlock withdrawals.';
+            res.error || 'Please purchase a VIP plan first to unlock withdrawals.';
+          document.getElementById('vipModalActionBtn').textContent = res.required_plan_title
+            ? `Buy ${res.required_plan_title}`
+            : 'Buy VIP Plan';
           document.getElementById('vipModal').style.display = 'flex';
           return;
         }

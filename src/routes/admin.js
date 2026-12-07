@@ -5,7 +5,7 @@ const multer = require('multer');
 const { db, getAllSettings } = require('../db');
 const { hashPassword, verifyPassword, generateToken } = require('../auth');
 const { requireAdminApi } = require('../middleware');
-const { recordTransaction, creditDueDailyIncome } = require('../services/finance');
+const { recordTransaction, creditDueDailyIncome, reconcilePendingDeposits } = require('../services/finance');
 
 const router = express.Router();
 
@@ -108,25 +108,32 @@ router.get('/stats', requireAdminApi, async (_req, res) => {
   });
 });
 
-// Users
+// Users (20 per page + search)
 router.get('/users', requireAdminApi, async (req, res) => {
   const q = String(req.query.q || '').trim();
-  let users;
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || '20', 10) || 20));
+  const page = Math.max(1, parseInt(req.query.page || '1', 10) || 1);
+  const offset = (page - 1) * limit;
+
+  let whereSql = '';
+  let params = [];
   if (q) {
     const like = `%${q}%`;
-    users = await db.all(
-      `SELECT id, name, phone, plain_password, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
-       FROM users WHERE phone LIKE ? OR name LIKE ? OR CAST(id AS CHAR) = ? OR referral_code LIKE ?
-       ORDER BY id DESC LIMIT 200`,
-      [like, like, q, like]
-    );
-  } else {
-    users = await db.all(
-      `SELECT id, name, phone, plain_password, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
-       FROM users ORDER BY id DESC LIMIT 200`
-    );
+    whereSql = 'WHERE phone LIKE ? OR name LIKE ? OR CAST(id AS CHAR) = ? OR referral_code LIKE ?';
+    params = [like, like, q, like];
   }
-  res.json({ ok: true, users });
+
+  const countRow = await db.get(`SELECT COUNT(*) AS cnt FROM users ${whereSql}`, params);
+  const total = Number(countRow?.cnt || 0);
+  const total_pages = Math.max(1, Math.ceil(total / limit));
+  const users = await db.all(
+    `SELECT id, name, phone, plain_password, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
+     FROM users ${whereSql}
+     ORDER BY id DESC LIMIT ? OFFSET ?`,
+    [...params, limit, offset]
+  );
+
+  res.json({ ok: true, users, page, limit, total, total_pages });
 });
 
 router.patch('/users/:id', requireAdminApi, async (req, res) => {
@@ -388,19 +395,45 @@ router.delete('/plans/:id', requireAdminApi, async (req, res) => {
   res.json({ ok: true, message: 'Plan deleted.' });
 });
 
-// Deposits
+// Deposits (20 per page + search/filter + auto-reconcile >1h pending)
 router.get('/deposits', requireAdminApi, async (req, res) => {
+  await reconcilePendingDeposits().catch(() => {});
   const status = String(req.query.status || 'all');
-  const where = status !== 'all' ? 'WHERE d.status = ?' : '';
-  const sql = `
-    SELECT d.*, u.name AS user_name, u.phone AS user_phone
-    FROM deposits d
-    JOIN users u ON u.id = d.user_id
-    ${where}
-    ORDER BY d.id DESC LIMIT 300
-  `;
-  const rows = status !== 'all' ? await db.all(sql, [status]) : await db.all(sql);
-  res.json({ ok: true, deposits: rows });
+  const q = String(req.query.q || '').trim();
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || '20', 10) || 20));
+  const page = Math.max(1, parseInt(req.query.page || '1', 10) || 1);
+  const offset = (page - 1) * limit;
+
+  const clauses = [];
+  const params = [];
+  if (status !== 'all') {
+    clauses.push('d.status = ?');
+    params.push(status);
+  }
+  if (q) {
+    const like = `%${q}%`;
+    clauses.push(
+      '(u.phone LIKE ? OR u.name LIKE ? OR CAST(d.id AS CHAR) = ? OR CAST(d.user_id AS CHAR) = ? OR d.mch_order_no LIKE ? OR d.utr_ref LIKE ? OR d.gateway_order_no LIKE ?)'
+    );
+    params.push(like, like, q, q, like, like, like);
+  }
+  const where = clauses.length ? 'WHERE ' + clauses.join(' AND ') : '';
+
+  const countRow = await db.get(
+    `SELECT COUNT(*) AS cnt FROM deposits d JOIN users u ON u.id = d.user_id ${where}`,
+    params
+  );
+  const total = Number(countRow?.cnt || 0);
+  const total_pages = Math.max(1, Math.ceil(total / limit));
+  const rows = await db.all(
+    `SELECT d.*, u.name AS user_name, u.phone AS user_phone
+     FROM deposits d
+     JOIN users u ON u.id = d.user_id
+     ${where}
+     ORDER BY d.id DESC LIMIT ? OFFSET ?`,
+    [...params, limit, offset]
+  );
+  res.json({ ok: true, deposits: rows, page, limit, total, total_pages });
 });
 
 router.post('/deposits/:id/approve', requireAdminApi, (_req, res) => {
@@ -417,19 +450,44 @@ router.post('/deposits/:id/reject', requireAdminApi, (_req, res) => {
   });
 });
 
-// Withdrawals
+// Withdrawals (20 per page + search/filter)
 router.get('/withdrawals', requireAdminApi, async (req, res) => {
   const status = String(req.query.status || 'all');
-  const where = status !== 'all' ? 'WHERE w.status = ?' : '';
-  const sql = `
-    SELECT w.*, u.name AS user_name, u.phone AS user_phone
-    FROM withdrawals w
-    JOIN users u ON u.id = w.user_id
-    ${where}
-    ORDER BY w.id DESC LIMIT 300
-  `;
-  const rows = status !== 'all' ? await db.all(sql, [status]) : await db.all(sql);
-  res.json({ ok: true, withdrawals: rows });
+  const q = String(req.query.q || '').trim();
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || '20', 10) || 20));
+  const page = Math.max(1, parseInt(req.query.page || '1', 10) || 1);
+  const offset = (page - 1) * limit;
+
+  const clauses = [];
+  const params = [];
+  if (status !== 'all') {
+    clauses.push('w.status = ?');
+    params.push(status);
+  }
+  if (q) {
+    const like = `%${q}%`;
+    clauses.push(
+      '(u.phone LIKE ? OR u.name LIKE ? OR CAST(w.id AS CHAR) = ? OR CAST(w.user_id AS CHAR) = ? OR w.realname LIKE ? OR w.bank_account LIKE ? OR w.ifsc LIKE ?)'
+    );
+    params.push(like, like, q, q, like, like, like);
+  }
+  const where = clauses.length ? 'WHERE ' + clauses.join(' AND ') : '';
+
+  const countRow = await db.get(
+    `SELECT COUNT(*) AS cnt FROM withdrawals w JOIN users u ON u.id = w.user_id ${where}`,
+    params
+  );
+  const total = Number(countRow?.cnt || 0);
+  const total_pages = Math.max(1, Math.ceil(total / limit));
+  const rows = await db.all(
+    `SELECT w.*, u.name AS user_name, u.phone AS user_phone
+     FROM withdrawals w
+     JOIN users u ON u.id = w.user_id
+     ${where}
+     ORDER BY w.id DESC LIMIT ? OFFSET ?`,
+    [...params, limit, offset]
+  );
+  res.json({ ok: true, withdrawals: rows, page, limit, total, total_pages });
 });
 
 router.post('/withdrawals/:id/approve', requireAdminApi, async (req, res) => {

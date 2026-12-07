@@ -4,7 +4,7 @@ const path = require('node:path');
 const cookieParser = require('cookie-parser');
 
 const { db, getSetting, initDb } = require('./src/db');
-const { creditDueDailyIncome, getISTDateStr } = require('./src/services/finance');
+const { creditDueDailyIncome, getISTDateStr, reconcilePendingDeposits } = require('./src/services/finance');
 
 const apiRoutes = require('./src/routes/api');
 const adminRoutes = require('./src/routes/admin');
@@ -53,7 +53,9 @@ async function runMidnightDailyIncomeJob() {
 async function startServer() {
   await initDb();
   await runMidnightDailyIncomeJob();
+  await reconcilePendingDeposits().catch(() => {});
   setInterval(runMidnightDailyIncomeJob, 60 * 1000);
+  setInterval(() => reconcilePendingDeposits().catch(() => {}), 2 * 60 * 1000);
 
   app.listen(PORT, () => {
     console.log(`PLIX server running at http://localhost:${PORT} (MySQL)`);

@@ -67,7 +67,12 @@
     .badge { padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; display: inline-block; }
     .badge-pending { background: #fef3c7; color: #92400e; }
     .badge-approved, .badge-active { background: #dcfce7; color: #166534; }
-    .badge-rejected, .badge-banned, .badge-inactive { background: #fee2e2; color: #991b1b; }
+    .badge-rejected, .badge-failed, .badge-banned, .badge-inactive { background: #fee2e2; color: #991b1b; }
+    .pager-bar {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+      margin-top: 14px; padding-top: 12px; border-top: 1px solid #e2e8f0; font-size: 13px; color: #475569;
+    }
+    .pager-btns { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 
     .section { display: none; }
     .section.active { display: block; }
@@ -191,7 +196,7 @@
     <section id="sec-users" class="section">
       <div class="topbar">
         <h2>Manage Users</h2>
-        <input type="text" class="search-box" id="userSearch" placeholder="Search ID, phone, name, code..." oninput="loadUsers()" />
+        <input type="text" class="search-box" id="userSearch" placeholder="Search ID, phone, name, code..." oninput="loadUsers(1)" />
       </div>
       <div class="panel">
         <table>
@@ -200,6 +205,7 @@
           </thead>
           <tbody id="usersTbody"></tbody>
         </table>
+        <div class="pager-bar" id="usersPager"></div>
       </div>
     </section>
 
@@ -223,12 +229,16 @@
     <section id="sec-deposits" class="section">
       <div class="topbar">
         <h2>Manage Deposits / Recharges</h2>
-        <select id="depFilter" class="search-box" style="min-width:160px;" onchange="loadDeposits()">
-          <option value="all">All Status</option>
-          <option value="pending">Pending</option>
-          <option value="approved">Approved</option>
-          <option value="rejected">Rejected</option>
-        </select>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <input type="text" class="search-box" id="depSearch" placeholder="Search phone, order no, UTR..." oninput="loadDeposits(1)" />
+          <select id="depFilter" class="search-box" style="min-width:160px;" onchange="loadDeposits(1)">
+            <option value="all">All Status</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="failed">Failed</option>
+            <option value="rejected">Rejected</option>
+          </select>
+        </div>
       </div>
       <div class="panel">
         <table>
@@ -237,6 +247,7 @@
           </thead>
           <tbody id="depositsTbody"></tbody>
         </table>
+        <div class="pager-bar" id="depositsPager"></div>
       </div>
     </section>
 
@@ -244,12 +255,15 @@
     <section id="sec-withdrawals" class="section">
       <div class="topbar">
         <h2>Manage Withdrawals</h2>
-        <select id="wdFilter" class="search-box" style="min-width:160px;" onchange="loadWithdrawals()">
-          <option value="all">All Status</option>
-          <option value="pending">Pending</option>
-          <option value="approved">Approved</option>
-          <option value="rejected">Rejected</option>
-        </select>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <input type="text" class="search-box" id="wdSearch" placeholder="Search phone, name, bank, IFSC..." oninput="loadWithdrawals(1)" />
+          <select id="wdFilter" class="search-box" style="min-width:160px;" onchange="loadWithdrawals(1)">
+            <option value="all">All Status</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+          </select>
+        </div>
       </div>
       <div class="panel">
         <table>
@@ -258,6 +272,7 @@
           </thead>
           <tbody id="withdrawalsTbody"></tbody>
         </table>
+        <div class="pager-bar" id="withdrawalsPager"></div>
       </div>
     </section>
 
@@ -489,13 +504,33 @@
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
     }
-    async function loadUsers() {
+    function renderPager(elId, page, totalPages, total, fnName) {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      const p = Number(page || 1);
+      const tp = Math.max(1, Number(totalPages || 1));
+      const tot = Number(total || 0);
+      el.innerHTML = `
+        <span>Page <strong>${p}</strong> of <strong>${tp}</strong> (${tot} total)</span>
+        <div class="pager-btns">
+          <button type="button" class="btn btn-outline btn-sm" ${p <= 1 ? 'disabled' : ''} onclick="${fnName}(1)">First</button>
+          <button type="button" class="btn btn-outline btn-sm" ${p <= 1 ? 'disabled' : ''} onclick="${fnName}(${p - 1})">&laquo; Prev</button>
+          <button type="button" class="btn btn-outline btn-sm" ${p >= tp ? 'disabled' : ''} onclick="${fnName}(${p + 1})">Next &raquo;</button>
+          <button type="button" class="btn btn-outline btn-sm" ${p >= tp ? 'disabled' : ''} onclick="${fnName}(${tp})">Last</button>
+        </div>
+      `;
+    }
+
+    let usersPage = 1;
+    async function loadUsers(page) {
+      if (page) usersPage = page;
       const q = document.getElementById('userSearch').value.trim();
-      const res = await api('/api/piksa-manage-area/users?q=' + encodeURIComponent(q));
+      const res = await api(`/api/piksa-manage-area/users?page=${usersPage}&limit=20&q=` + encodeURIComponent(q));
       cachedUsers = res.users || [];
-      document.getElementById('usersTbody').innerHTML = cachedUsers
-        .map(
-          (u) => `
+      document.getElementById('usersTbody').innerHTML = cachedUsers.length
+        ? cachedUsers
+            .map(
+              (u) => `
         <tr>
           <td>#${u.id}</td>
           <td>${esc(u.name)}</td>
@@ -513,8 +548,10 @@
             </div>
           </td>
         </tr>`
-        )
-        .join('');
+            )
+            .join('')
+        : '<tr><td colspan="10" style="text-align:center;color:#64748b;">No users found.</td></tr>';
+      renderPager('usersPager', res.page, res.total_pages, res.total, 'loadUsers');
     }
 
     function openUserModal(id) {
@@ -939,51 +976,69 @@
       loadPlans();
     }
 
-    async function loadDeposits() {
+    let depositsPage = 1;
+    async function loadDeposits(page) {
+      if (page) depositsPage = page;
       const st = document.getElementById('depFilter').value;
-      const res = await api('/api/piksa-manage-area/deposits?status=' + st);
-      document.getElementById('depositsTbody').innerHTML = (res.deposits || [])
-        .map(
-          (d) => `
+      const q = (document.getElementById('depSearch')?.value || '').trim();
+      const res = await api(
+        `/api/piksa-manage-area/deposits?page=${depositsPage}&limit=20&status=${encodeURIComponent(st)}&q=${encodeURIComponent(q)}`
+      );
+      const rows = res.deposits || [];
+      document.getElementById('depositsTbody').innerHTML = rows.length
+        ? rows
+            .map(
+              (d) => `
         <tr>
           <td>#${d.id}</td>
-          <td>${d.user_phone} <small>(#${d.user_id})</small></td>
+          <td>${esc(d.user_phone)} <small>(#${d.user_id})</small></td>
           <td><strong>${inr(d.amount)}</strong></td>
-          <td>${d.gateway.toUpperCase()}</td>
-          <td>${d.utr_ref || d.gateway_order_no || '-'}<br><small style="color:#64748b;">${d.mch_order_no || ''}</small></td>
+          <td>${esc(String(d.gateway || '').toUpperCase())}</td>
+          <td>${esc(d.utr_ref || d.gateway_order_no || '-')}<br><small style="color:#64748b;">${esc(d.mch_order_no || '')}</small></td>
           <td><span class="badge badge-${d.status}">${d.status}</span></td>
-          <td><small>${d.created_at}</small></td>
-          <td><small style="color:#64748b;">${d.admin_note || (d.status === 'pending' ? 'Awaiting gateway callback' : '-')}</small></td>
+          <td><small>${esc(d.created_at)}</small></td>
+          <td><small style="color:#64748b;">${esc(d.admin_note || (d.status === 'pending' ? 'Awaiting gateway callback' : '-'))}</small></td>
         </tr>`
-        )
-        .join('');
+            )
+            .join('')
+        : '<tr><td colspan="8" style="text-align:center;color:#64748b;">No deposits found.</td></tr>';
+      renderPager('depositsPager', res.page, res.total_pages, res.total, 'loadDeposits');
     }
 
-    async function loadWithdrawals() {
+    let withdrawalsPage = 1;
+    async function loadWithdrawals(page) {
+      if (page) withdrawalsPage = page;
       const st = document.getElementById('wdFilter').value;
-      const res = await api('/api/piksa-manage-area/withdrawals?status=' + st);
-      document.getElementById('withdrawalsTbody').innerHTML = (res.withdrawals || [])
-        .map(
-          (w) => `
+      const q = (document.getElementById('wdSearch')?.value || '').trim();
+      const res = await api(
+        `/api/piksa-manage-area/withdrawals?page=${withdrawalsPage}&limit=20&status=${encodeURIComponent(st)}&q=${encodeURIComponent(q)}`
+      );
+      const rows = res.withdrawals || [];
+      document.getElementById('withdrawalsTbody').innerHTML = rows.length
+        ? rows
+            .map(
+              (w) => `
         <tr>
           <td>#${w.id}</td>
-          <td>${w.user_phone} <small>(#${w.user_id})</small></td>
+          <td>${esc(w.user_phone)} <small>(#${w.user_id})</small></td>
           <td><strong>${inr(w.amount)}</strong></td>
           <td>${inr(w.net_amount)}</td>
-          <td><small>${w.realname}<br>${w.bank_account} (${w.ifsc})</small></td>
+          <td><small>${esc(w.realname)}<br>${esc(w.bank_account)} (${esc(w.ifsc)})</small></td>
           <td><span class="badge badge-${w.status}">${w.status}</span></td>
-          <td><small>${w.created_at}</small></td>
+          <td><small>${esc(w.created_at)}</small></td>
           <td>
             ${
               w.status === 'pending'
                 ? `<button class="btn btn-success btn-sm" onclick="actWithdraw(${w.id},'approve')">Approve</button>
                    <button class="btn btn-danger btn-sm" onclick="actWithdraw(${w.id},'reject')">Reject</button>`
-                : `<small style="color:#64748b;">${w.admin_note || '-'}</small>`
+                : `<small style="color:#64748b;">${esc(w.admin_note || '-')}</small>`
             }
           </td>
         </tr>`
-        )
-        .join('');
+            )
+            .join('')
+        : '<tr><td colspan="8" style="text-align:center;color:#64748b;">No withdrawals found.</td></tr>';
+      renderPager('withdrawalsPager', res.page, res.total_pages, res.total, 'loadWithdrawals');
     }
     async function actWithdraw(id, action) {
       const res = await api(`/api/piksa-manage-area/withdrawals/${id}/${action}`, { method: 'POST' });
