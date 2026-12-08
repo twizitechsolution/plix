@@ -2,10 +2,10 @@ const express = require('express');
 const path = require('node:path');
 const fs = require('node:fs');
 const multer = require('multer');
-const { db, getAllSettings } = require('../db');
+const { db, getAllSettings, getMysqlUtcOffsetMinutes } = require('../db');
 const { hashPassword, verifyPassword, generateToken } = require('../auth');
 const { requireAdminApi } = require('../middleware');
-const { recordTransaction, creditDueDailyIncome } = require('../services/finance');
+const { recordTransaction, creditDueDailyIncome, getISTDateStr } = require('../services/finance');
 
 const router = express.Router();
 
@@ -61,7 +61,12 @@ router.post('/logout', async (req, res) => {
 });
 
 router.get('/me', requireAdminApi, (req, res) => {
-  res.json({ ok: true, admin: req.admin });
+  res.json({
+    ok: true,
+    admin: req.admin,
+    mysql_offset_min: getMysqlUtcOffsetMinutes(),
+    today_ist: getISTDateStr(new Date()),
+  });
 });
 
 // Dashboard Stats
@@ -627,86 +632,290 @@ router.post('/credit-daily-income', requireAdminApi, async (_req, res) => {
   });
 });
 
-// Reports
+// Dedicated A-to-Z Reports (IST Date-Range, No CSV Export)
 router.get('/reports/summary', requireAdminApi, async (req, res) => {
-  const from = req.query.from || '2000-01-01';
-  const to = req.query.to || '2099-12-31';
+  const todayIST = getISTDateStr(new Date());
+  const from = String(req.query.from || todayIST).slice(0, 10);
+  const to = String(req.query.to || todayIST).slice(0, 10);
+  const istShift = 330 - getMysqlUtcOffsetMinutes();
 
-  const deposits = await db.get(
+  const approvedDeposits = await db.get(
     `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
-     FROM deposits WHERE status = 'approved' AND DATE(created_at) BETWEEN ? AND ?`,
-    [from, to]
+     FROM deposits WHERE status = 'approved' AND DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
+    [istShift, from, to]
+  );
+  const pendingDeposits = await db.get(
+    `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
+     FROM deposits WHERE status = 'pending' AND DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
+    [istShift, from, to]
+  );
+  const failedDeposits = await db.get(
+    `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
+     FROM deposits WHERE status IN ('failed', 'rejected') AND DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
+    [istShift, from, to]
   );
 
-  const withdrawals = await db.get(
+  const approvedWithdrawals = await db.get(
     `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total, COALESCE(SUM(fee), 0) AS total_fee
-     FROM withdrawals WHERE status = 'approved' AND DATE(created_at) BETWEEN ? AND ?`,
-    [from, to]
+     FROM withdrawals WHERE status = 'approved' AND DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
+    [istShift, from, to]
+  );
+  const pendingWithdrawals = await db.get(
+    `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
+     FROM withdrawals WHERE status = 'pending' AND DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
+    [istShift, from, to]
   );
 
   const planSales = await db.get(
     `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
-     FROM user_plans WHERE DATE(created_at) BETWEEN ? AND ?`,
-    [from, to]
+     FROM user_plans WHERE DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
+    [istShift, from, to]
+  );
+
+  const commissionsPaid = await db.get(
+    `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
+     FROM transactions WHERE type = 'commission' AND DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
+    [istShift, from, to]
   );
 
   const txBreakdown = await db.all(
     `SELECT type, direction, COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
-     FROM transactions WHERE DATE(created_at) BETWEEN ? AND ?
+     FROM transactions WHERE DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?
      GROUP BY type, direction`,
-    [from, to]
+    [istShift, from, to]
   );
 
   const newUsers = (
-    await db.get('SELECT COUNT(*) AS cnt FROM users WHERE DATE(created_at) BETWEEN ? AND ?', [from, to])
+    await db.get(
+      'SELECT COUNT(*) AS cnt FROM users WHERE DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?',
+      [istShift, from, to]
+    )
   ).cnt;
+
+  const planBreakdown = await db.all(
+    `SELECT p.id, p.title, p.is_vip, p.badge, p.price,
+            COUNT(up.id) AS purchase_count,
+            COUNT(DISTINCT up.user_id) AS buyers_count,
+            COALESCE(SUM(up.amount), 0) AS total_amount
+     FROM plans p
+     LEFT JOIN user_plans up
+       ON up.plan_id = p.id
+      AND DATE(DATE_ADD(up.created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?
+     GROUP BY p.id, p.title, p.is_vip, p.badge, p.price, p.sort_order
+     ORDER BY p.is_vip DESC, p.sort_order ASC, p.id ASC`,
+    [istShift, from, to]
+  );
+
+  const rechargerBuckets = await db.all(
+    `SELECT user_id, COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total_amt
+     FROM deposits
+     WHERE status = 'approved' AND DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?
+     GROUP BY user_id`,
+    [istShift, from, to]
+  );
+  const repeat_summary = {
+    total_rechargers: rechargerBuckets.length,
+    once_count: rechargerBuckets.filter((r) => r.cnt === 1).length,
+    twice_count: rechargerBuckets.filter((r) => r.cnt === 2).length,
+    three_plus_count: rechargerBuckets.filter((r) => r.cnt >= 3).length,
+    repeat_2_plus_count: rechargerBuckets.filter((r) => r.cnt >= 2).length,
+    repeat_2_plus_amount: rechargerBuckets.filter((r) => r.cnt >= 2).reduce((s, r) => s + Number(r.total_amt || 0), 0),
+  };
 
   res.json({
     ok: true,
+    today_ist: todayIST,
     range: { from, to },
     summary: {
       new_users: newUsers,
-      approved_deposits: deposits,
-      approved_withdrawals: withdrawals,
+      approved_deposits: approvedDeposits,
+      pending_deposits: pendingDeposits,
+      failed_deposits: failedDeposits,
+      approved_withdrawals: approvedWithdrawals,
+      pending_withdrawals: pendingWithdrawals,
       plan_sales: planSales,
-      net_cashflow: deposits.total - withdrawals.total,
+      commissions_paid: commissionsPaid,
+      net_cashflow: Number(approvedDeposits.total || 0) - Number(approvedWithdrawals.total || 0),
       transactions_by_type: txBreakdown,
     },
+    plan_breakdown: planBreakdown,
+    repeat_summary,
   });
 });
 
-function toCsv(rows) {
-  if (!rows || rows.length === 0) return '';
-  const headers = Object.keys(rows[0]);
-  const escape = (val) => {
-    const s = val === null || val === undefined ? '' : String(val);
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return [headers.join(','), ...rows.map((r) => headers.map((h) => escape(r[h])).join(','))].join('\n');
-}
+router.get('/reports/plan-buyers', requireAdminApi, async (req, res) => {
+  const todayIST = getISTDateStr(new Date());
+  const from = String(req.query.from || todayIST).slice(0, 10);
+  const to = String(req.query.to || todayIST).slice(0, 10);
+  const planId = req.query.plan_id ? parseInt(req.query.plan_id, 10) : null;
+  const q = String(req.query.q || '').trim();
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || '20', 10) || 20));
+  const page = Math.max(1, parseInt(req.query.page || '1', 10) || 1);
+  const offset = (page - 1) * limit;
+  const istShift = 330 - getMysqlUtcOffsetMinutes();
 
-router.get('/reports/export', requireAdminApi, async (req, res) => {
-  const type = String(req.query.type || 'deposits');
-  let rows = [];
-  if (type === 'users') {
-    rows = await db.all(
-      'SELECT id, name, phone, referral_code, vip_level, balance, total_recharge, total_withdraw, status, created_at FROM users ORDER BY id DESC'
-    );
-  } else if (type === 'withdrawals') {
-    rows = await db.all(
-      'SELECT w.id, w.user_id, u.phone, w.amount, w.fee, w.net_amount, w.realname, w.bank_account, w.ifsc, w.status, w.created_at FROM withdrawals w JOIN users u ON u.id = w.user_id ORDER BY w.id DESC'
-    );
-  } else if (type === 'transactions') {
-    rows = await db.all('SELECT * FROM transactions ORDER BY id DESC LIMIT 2000');
-  } else {
-    rows = await db.all(
-      'SELECT d.id, d.user_id, u.phone, d.amount, d.gateway, d.utr_ref, d.status, d.created_at FROM deposits d JOIN users u ON u.id = d.user_id ORDER BY d.id DESC'
-    );
+  const clauses = ['DATE(DATE_ADD(up.created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?'];
+  const params = [istShift, from, to];
+  if (planId) {
+    clauses.push('up.plan_id = ?');
+    params.push(planId);
   }
-  const csv = toCsv(rows);
-  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="plix_${type}_report.csv"`);
-  res.send(csv);
+  if (q) {
+    const like = `%${q}%`;
+    clauses.push('(u.phone LIKE ? OR u.name LIKE ? OR CAST(u.id AS CHAR) = ? OR up.plan_title LIKE ?)');
+    params.push(like, like, q, like);
+  }
+  const where = 'WHERE ' + clauses.join(' AND ');
+
+  const total = Number(
+    (await db.get(`SELECT COUNT(*) AS cnt FROM user_plans up JOIN users u ON u.id = up.user_id ${where}`, params))?.cnt ||
+      0
+  );
+  const total_pages = Math.max(1, Math.ceil(total / limit));
+  const rows = await db.all(
+    `SELECT up.id, up.user_id, u.name AS user_name, u.phone AS user_phone, u.vip_level,
+            up.plan_id, up.plan_title, p.is_vip, up.amount, up.daily_income, up.days_credited, up.cycle_days, up.status, up.created_at
+     FROM user_plans up
+     JOIN users u ON u.id = up.user_id
+     LEFT JOIN plans p ON p.id = up.plan_id
+     ${where}
+     ORDER BY up.id DESC LIMIT ? OFFSET ?`,
+    [...params, limit, offset]
+  );
+
+  res.json({ ok: true, rows, page, limit, total, total_pages });
+});
+
+router.get('/reports/repeat-recharges', requireAdminApi, async (req, res) => {
+  const todayIST = getISTDateStr(new Date());
+  const from = String(req.query.from || todayIST).slice(0, 10);
+  const to = String(req.query.to || todayIST).slice(0, 10);
+  const minCount = String(req.query.min_count || 'all');
+  const q = String(req.query.q || '').trim();
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || '20', 10) || 20));
+  const page = Math.max(1, parseInt(req.query.page || '1', 10) || 1);
+  const offset = (page - 1) * limit;
+  const istShift = 330 - getMysqlUtcOffsetMinutes();
+
+  const whereClauses = [
+    "d.status = 'approved'",
+    'DATE(DATE_ADD(d.created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?',
+  ];
+  const params = [istShift, from, to];
+  if (q) {
+    const like = `%${q}%`;
+    whereClauses.push('(u.phone LIKE ? OR u.name LIKE ? OR CAST(u.id AS CHAR) = ?)');
+    params.push(like, like, q);
+  }
+  const where = 'WHERE ' + whereClauses.join(' AND ');
+
+  let having = '';
+  if (minCount === '1') having = 'HAVING deposit_count = 1';
+  else if (minCount === '2') having = 'HAVING deposit_count >= 2';
+  else if (minCount === '3') having = 'HAVING deposit_count >= 3';
+  else if (minCount === '5') having = 'HAVING deposit_count >= 5';
+
+  const baseSql = `
+    SELECT u.id AS user_id, u.name AS user_name, u.phone AS user_phone, u.vip_level,
+           COUNT(d.id) AS deposit_count,
+           COALESCE(SUM(d.amount), 0) AS total_deposited,
+           MIN(d.created_at) AS first_deposit_at,
+           MAX(d.created_at) AS last_deposit_at
+    FROM deposits d
+    JOIN users u ON u.id = d.user_id
+    ${where}
+    GROUP BY u.id, u.name, u.phone, u.vip_level
+    ${having}
+  `;
+
+  const total = Number((await db.get(`SELECT COUNT(*) AS cnt FROM (${baseSql}) sub`, params))?.cnt || 0);
+  const total_pages = Math.max(1, Math.ceil(total / limit));
+  const rows = await db.all(`${baseSql} ORDER BY deposit_count DESC, total_deposited DESC LIMIT ? OFFSET ?`, [
+    ...params,
+    limit,
+    offset,
+  ]);
+
+  res.json({ ok: true, rows, page, limit, total, total_pages });
+});
+
+router.get('/reports/team-deposits', requireAdminApi, async (req, res) => {
+  const todayIST = getISTDateStr(new Date());
+  const from = String(req.query.from || todayIST).slice(0, 10);
+  const to = String(req.query.to || todayIST).slice(0, 10);
+  const levelFilter = String(req.query.level || 'all');
+  const q = String(req.query.q || '').trim();
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || '20', 10) || 20));
+  const page = Math.max(1, parseInt(req.query.page || '1', 10) || 1);
+  const offset = (page - 1) * limit;
+  const istShift = 330 - getMysqlUtcOffsetMinutes();
+
+  const userClauses = [];
+  const userParams = [];
+  if (q) {
+    const like = `%${q}%`;
+    userClauses.push('(u.phone LIKE ? OR u.name LIKE ? OR CAST(u.id AS CHAR) = ? OR u.referral_code LIKE ?)');
+    userParams.push(like, like, q, like);
+  }
+  const userWhere = userClauses.length ? 'WHERE ' + userClauses.join(' AND ') : '';
+
+  let having = 'HAVING (l1_deposits + l2_deposits + l3_deposits) > 0';
+  if (levelFilter === '1') having = 'HAVING l1_deposits > 0';
+  else if (levelFilter === '2') having = 'HAVING l2_deposits > 0';
+  else if (levelFilter === '3') having = 'HAVING l3_deposits > 0';
+
+  const baseSql = `
+    SELECT u.id AS user_id, u.name AS user_name, u.phone AS user_phone, u.vip_level,
+      (SELECT COUNT(*) FROM users u1 WHERE u1.referred_by = u.id) AS l1_members,
+      COALESCE((
+        SELECT SUM(d1.amount) FROM deposits d1
+        JOIN users u1 ON u1.id = d1.user_id
+        WHERE u1.referred_by = u.id AND d1.status = 'approved'
+          AND DATE(DATE_ADD(d1.created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?
+      ), 0) AS l1_deposits,
+      (SELECT COUNT(*) FROM users u2 JOIN users u1 ON u1.id = u2.referred_by WHERE u1.referred_by = u.id) AS l2_members,
+      COALESCE((
+        SELECT SUM(d2.amount) FROM deposits d2
+        JOIN users u2 ON u2.id = d2.user_id
+        JOIN users u1 ON u1.id = u2.referred_by
+        WHERE u1.referred_by = u.id AND d2.status = 'approved'
+          AND DATE(DATE_ADD(d2.created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?
+      ), 0) AS l2_deposits,
+      (SELECT COUNT(*) FROM users u3 JOIN users u2 ON u2.id = u3.referred_by JOIN users u1 ON u1.id = u2.referred_by WHERE u1.referred_by = u.id) AS l3_members,
+      COALESCE((
+        SELECT SUM(d3.amount) FROM deposits d3
+        JOIN users u3 ON u3.id = d3.user_id
+        JOIN users u2 ON u2.id = u3.referred_by
+        JOIN users u1 ON u1.id = u2.referred_by
+        WHERE u1.referred_by = u.id AND d3.status = 'approved'
+          AND DATE(DATE_ADD(d3.created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?
+      ), 0) AS l3_deposits,
+      COALESCE((
+        SELECT SUM(t.amount) FROM transactions t
+        WHERE t.user_id = u.id AND t.type = 'commission'
+          AND DATE(DATE_ADD(t.created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?
+      ), 0) AS commission_earned
+    FROM users u
+    ${userWhere}
+    ${having}
+  `;
+
+  const allParams = [
+    istShift, from, to,
+    istShift, from, to,
+    istShift, from, to,
+    istShift, from, to,
+    ...userParams,
+  ];
+
+  const total = Number((await db.get(`SELECT COUNT(*) AS cnt FROM (${baseSql}) sub`, allParams))?.cnt || 0);
+  const total_pages = Math.max(1, Math.ceil(total / limit));
+  const rows = await db.all(
+    `${baseSql} ORDER BY (l1_deposits + l2_deposits + l3_deposits) DESC, l1_members DESC LIMIT ? OFFSET ?`,
+    [...allParams, limit, offset]
+  );
+
+  res.json({ ok: true, rows, page, limit, total, total_pages });
 });
 
 module.exports = router;

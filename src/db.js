@@ -188,11 +188,19 @@ async function seedData() {
 }
 
 let initialized = false;
+let mysqlUtcOffsetMin = 0;
+
 async function initDb() {
   if (initialized) return;
   await initSchema();
   await seedData();
+  const tzRow = await db.get('SELECT TIMESTAMPDIFF(MINUTE, UTC_TIMESTAMP(), NOW()) AS offset_min');
+  mysqlUtcOffsetMin = Number(tzRow?.offset_min || 0);
   initialized = true;
+}
+
+function getMysqlUtcOffsetMinutes() {
+  return mysqlUtcOffsetMin;
 }
 
 async function getSetting(key, fallback = '') {
@@ -211,6 +219,7 @@ module.exports = {
   db,
   pool,
   initDb,
+  getMysqlUtcOffsetMinutes,
   getSetting,
   getAllSettings,
 };
