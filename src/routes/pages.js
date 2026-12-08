@@ -4,7 +4,13 @@ const fs = require('node:fs');
 const { db, getAllSettings } = require('../db');
 const { generateToken } = require('../auth');
 const { getSessionUser, requireUserPage, getSessionAdmin, requireAdminPage } = require('../middleware');
-const { getTeamData, getMissionStatus } = require('../services/finance');
+const {
+  getTeamData,
+  getMissionStatus,
+  recordTransaction,
+  distributeCommissions,
+} = require('../services/finance');
+const { queryPayinOrder } = require('../services/watchpay');
 
 const router = express.Router();
 const VIEWS_DIR = path.join(__dirname, '..', '..', 'views');
@@ -135,36 +141,79 @@ router.all('/app/pay/return/:mchOrderNo', async (req, res) => {
   const mchOrderNo = String(req.params.mchOrderNo || '').trim();
   const existingUser = await getSessionUser(req);
 
-  if (!existingUser && mchOrderNo) {
-    const dep = await db.get('SELECT user_id, created_at FROM deposits WHERE mch_order_no = ?', [mchOrderNo]);
-    if (dep) {
-      const createdMs = new Date(dep.created_at.replace(' ', 'T') + 'Z').getTime();
-      const within30Min = !Number.isNaN(createdMs) && Date.now() - createdMs <= 30 * 60 * 1000;
-      const user = within30Min
-        ? await db.get("SELECT id FROM users WHERE id = ? AND status = 'active'", [dep.user_id])
-        : null;
-      if (user) {
-        const token = generateToken();
-        const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-          .toISOString()
-          .slice(0, 19)
-          .replace('T', ' ');
-        await db.run("INSERT INTO sessions (token, principal_id, role, expires_at) VALUES (?, ?, 'user', ?)", [
-          token,
-          user.id,
-          expiresAt,
-        ]);
-        res.cookie('gritzo_session', token, {
-          httpOnly: true,
-          sameSite: 'lax',
-          maxAge: 7 * 24 * 60 * 60 * 1000,
-          path: '/',
+  const dep = mchOrderNo
+    ? await db.get(
+        'SELECT *, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS age_sec FROM deposits WHERE mch_order_no = ?',
+        [mchOrderNo]
+      )
+    : null;
+
+  if (!existingUser && dep) {
+    const within30Min = Number(dep.age_sec ?? 99999) <= 30 * 60;
+    const user = within30Min
+      ? await db.get("SELECT id FROM users WHERE id = ? AND status = 'active'", [dep.user_id])
+      : null;
+    if (user) {
+      const token = generateToken();
+      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .slice(0, 19)
+        .replace('T', ' ');
+      await db.run("INSERT INTO sessions (token, principal_id, role, expires_at) VALUES (?, ?, 'user', ?)", [
+        token,
+        user.id,
+        expiresAt,
+      ]);
+      res.cookie('gritzo_session', token, {
+        httpOnly: true,
+        sameSite: 'lax',
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+        path: '/',
+      });
+    }
+  }
+
+  let finalStatus = dep ? dep.status : 'pending';
+  if (dep && dep.status === 'pending' && dep.gateway === 'watchpay' && dep.mch_order_no) {
+    const paidInfo = await queryPayinOrder(dep.mch_order_no).catch(() => ({ paid: false }));
+    if (paidInfo.paid) {
+      const creditAmt = paidInfo.amount > 0 ? paidInfo.amount : dep.amount;
+      try {
+        await db.transaction(async (tx) => {
+          const upd = await tx.run(
+            "UPDATE deposits SET status = 'approved', utr_ref = ?, gateway_order_no = ?, admin_note = 'Auto-approved via WatchPay return check', processed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
+            [paidInfo.orderNo || dep.utr_ref, paidInfo.orderNo || dep.gateway_order_no, dep.id]
+          );
+          if (upd.changes !== 1) return;
+          await tx.run('UPDATE users SET total_recharge = total_recharge + ? WHERE id = ?', [creditAmt, dep.user_id]);
+          await recordTransaction(
+            dep.user_id,
+            'recharge',
+            'recharge',
+            creditAmt,
+            'credit',
+            `WatchPay Recharge Approved (#${dep.id})`,
+            tx
+          );
+          const u = await tx.get('SELECT name, phone FROM users WHERE id = ?', [dep.user_id]);
+          const who = u ? `${u.name} (${maskPhone(u.phone)})` : `User #${dep.user_id}`;
+          await distributeCommissions(dep.user_id, creditAmt, `Deposit ₹${creditAmt} by ${who}`, tx);
         });
+        finalStatus = 'approved';
+      } catch {
+        // Keep current status on transient error
       }
     }
   }
 
-  res.sendFile(path.join(VIEWS_DIR, 'pay_success.html'));
+  const payMeta = JSON.stringify({
+    status: finalStatus,
+    amount: dep ? dep.amount : 0,
+    mch_order_no: mchOrderNo,
+  }).replace(/</g, '\\u003c');
+  let html = fs.readFileSync(path.join(VIEWS_DIR, 'pay_success.html'), 'utf8');
+  html = html.replace('</head>', `<script>window.__PAY_STATUS__=${payMeta};</script></head>`);
+  res.type('html').send(html);
 });
 router.get('/app/withdrawal', requireUserPage, (req, res) => sendView(res, 'withdrawal.html', req));
 router.get('/app/add', requireUserPage, (req, res) => sendView(res, 'add.html', req));

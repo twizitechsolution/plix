@@ -308,6 +308,28 @@ router.post('/recharge', requireUserApi, async (req, res) => {
     return res.status(400).json({ ok: false, error: `Minimum recharge amount is ₹${minInv}.` });
   }
 
+  const pendingRow = await db.get(
+    "SELECT COUNT(*) AS cnt FROM deposits WHERE user_id = ? AND status = 'pending' AND created_at >= DATE_SUB(NOW(), INTERVAL 60 MINUTE)",
+    [req.user.id]
+  );
+  if (Number(pendingRow?.cnt || 0) >= 5) {
+    return res.status(429).json({
+      ok: false,
+      error: 'You already have 5 pending recharge orders. Please complete or wait for an existing order before creating a new one.',
+    });
+  }
+
+  const hourlyUnpaidRow = await db.get(
+    "SELECT COUNT(*) AS cnt FROM deposits WHERE user_id = ? AND status != 'approved' AND created_at >= DATE_SUB(NOW(), INTERVAL 60 MINUTE)",
+    [req.user.id]
+  );
+  if (Number(hourlyUnpaidRow?.cnt || 0) >= 8) {
+    return res.status(429).json({
+      ok: false,
+      error: 'Too many unpaid recharge attempts (max 8 per hour). Please try again later.',
+    });
+  }
+
   const info = await db.run(
     "INSERT INTO deposits (user_id, amount, gateway, utr_ref, status) VALUES (?, ?, ?, ?, 'pending')",
     [req.user.id, amount, gateway, utrRef]
