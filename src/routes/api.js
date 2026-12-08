@@ -601,40 +601,49 @@ router.post('/withdraw', requireUserApi, async (req, res) => {
   const commBal = Number(freshUser.commission_balance || 0);
   if (requirePlan) {
     const vipPlans = await db.all(
-      "SELECT id, title, price, sort_order FROM plans WHERE is_vip = 'yes' AND status = 'active' ORDER BY sort_order ASC, price ASC, id ASC"
+      "SELECT id, title, price, is_vip, sort_order FROM plans WHERE is_vip = 'yes' AND status = 'active' ORDER BY sort_order ASC, price ASC, id ASC"
     );
+    const highestVipPrice = vipPlans.reduce((mx, p) => Math.max(mx, Number(p.price || 0)), 0);
+    const higherDailyPlans = await db.all(
+      "SELECT id, title, price, is_vip, sort_order FROM plans WHERE is_vip = 'no' AND status = 'active' AND price > ? ORDER BY price ASC, sort_order ASC, id ASC",
+      [highestVipPrice]
+    );
+    const ladder = [...vipPlans, ...higherDailyPlans];
+
     const ownedRows = await db.all(
       `SELECT DISTINCT p.id FROM user_plans up
        JOIN plans p ON p.id = up.plan_id
-       WHERE up.user_id = ? AND p.is_vip = 'yes'`,
+       WHERE up.user_id = ?`,
       [req.user.id]
     );
     const ownedIds = new Set(ownedRows.map((r) => r.id));
 
-    let requiredVip = null;
-    if (vipPlans.length > 0) {
+    let requiredPlan = null;
+    if (ladder.length > 0) {
       let maxOwnedIdx = -1;
-      vipPlans.forEach((p, idx) => {
+      ladder.forEach((p, idx) => {
         if (ownedIds.has(p.id)) maxOwnedIdx = idx;
       });
       if (maxOwnedIdx === -1) {
-        requiredVip = vipPlans[0];
-      } else if (maxOwnedIdx < vipPlans.length - 1) {
-        requiredVip = vipPlans[maxOwnedIdx + 1];
+        requiredPlan = ladder[0];
+      } else if (maxOwnedIdx < ladder.length - 1) {
+        requiredPlan = ladder[maxOwnedIdx + 1];
       }
     }
 
-    if (requiredVip && amount > commBal) {
+    if (requiredPlan && amount > commBal) {
+      const planLabel = `${requiredPlan.title} (₹${requiredPlan.price})`;
       const msg =
         commBal > 0
-          ? `You can withdraw up to ₹${commBal.toFixed(2)} directly without VIP. To withdraw more, please purchase ${requiredVip.title} (₹${requiredVip.price}).`
-          : `You must purchase ${requiredVip.title} (₹${requiredVip.price}) to unlock withdrawals.`;
+          ? `You can withdraw up to ₹${commBal.toFixed(2)} directly without VIP. To withdraw more, please purchase ${planLabel}.`
+          : `You must purchase ${planLabel} to unlock withdrawals.`;
       return res.status(400).json({
         ok: false,
         code: 'VIP_REQUIRED',
-        required_plan_id: requiredVip.id,
-        required_plan_title: requiredVip.title,
-        required_plan_price: requiredVip.price,
+        required_plan_id: requiredPlan.id,
+        required_plan_title: requiredPlan.title,
+        required_plan_price: requiredPlan.price,
+        required_plan_is_vip: requiredPlan.is_vip === 'yes',
         error: msg,
       });
     }

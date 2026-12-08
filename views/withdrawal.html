@@ -190,14 +190,19 @@
           body: JSON.stringify({ amount: amtInput.value }),
         });
         if (!res.ok && res.code === 'VIP_REQUIRED') {
-          document.getElementById('vipModalTitle').textContent = res.required_plan_title
-            ? `Buy ${res.required_plan_title}`
+          const planTitle = res.required_plan_title
+            ? `${res.required_plan_title}${res.required_plan_price ? ' (₹' + res.required_plan_price + ')' : ''}`
+            : '';
+          document.getElementById('vipModalTitle').textContent = planTitle
+            ? `Buy ${planTitle}`
             : 'You must to buy VIP plan';
           document.getElementById('vipModalDesc').textContent =
             res.error || 'Please purchase a VIP plan first to unlock withdrawals.';
-          document.getElementById('vipModalActionBtn').textContent = res.required_plan_title
-            ? `Buy ${res.required_plan_title}`
-            : 'Buy VIP Plan';
+          const actionBtn = document.getElementById('vipModalActionBtn');
+          actionBtn.textContent = res.required_plan_title ? `Buy ${res.required_plan_title}` : 'Buy VIP Plan';
+          actionBtn.onclick = () => {
+            location.href = res.required_plan_is_vip === false ? '/app/home' : '/app/home?tab=vip';
+          };
           document.getElementById('vipModal').style.display = 'flex';
           return;
         }
