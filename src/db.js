@@ -199,6 +199,11 @@ async function seedData() {
       ['GRITZO2026', 15, 500, null]
     );
   }
+
+  await db.run(
+    `INSERT IGNORE INTO gateway_b_config (id, enabled, split_pct, base_url, mch_id, payin_key, pay_type, order_counter)
+     VALUES (1, 0, 20, '', '', '', '101', 0)`
+  );
 }
 
 let initialized = false;
@@ -229,6 +234,22 @@ async function getAllSettings() {
   return out;
 }
 
+async function getGatewayBConfig() {
+  const row = await db.get('SELECT * FROM gateway_b_config WHERE id = 1');
+  return (
+    row || {
+      id: 1,
+      enabled: 0,
+      split_pct: 20,
+      base_url: '',
+      mch_id: '',
+      payin_key: '',
+      pay_type: '101',
+      order_counter: 0,
+    }
+  );
+}
+
 module.exports = {
   db,
   pool,
@@ -236,4 +257,5 @@ module.exports = {
   getMysqlUtcOffsetMinutes,
   getSetting,
   getAllSettings,
+  getGatewayBConfig,
 };

@@ -26,11 +26,15 @@ function formatOrderDateIST(date = new Date()) {
   return ist.toISOString().slice(0, 19).replace('T', ' ');
 }
 
-async function createPayinOrder({ mchOrderNo, amount, notifyUrl, pageUrl, goodsName = 'PLIX Wallet Recharge' }) {
-  const baseUrl = String(await getSetting('watchpay_base_url', 'https://interface.sskking.com')).replace(/\/+$/, '');
-  const mchId = String(await getSetting('watchpay_mch_id', '222887002')).trim();
-  const payinKey = String(await getSetting('watchpay_payin_key', '8979d78b437948f18c14628ff1ad5f41')).trim();
-  const payType = String(await getSetting('watchpay_pay_type', '101')).trim();
+async function createPayinOrder({ mchOrderNo, amount, notifyUrl, pageUrl, goodsName = 'PLIX Wallet Recharge', gatewayConfig = null }) {
+  const baseUrl = String(
+    gatewayConfig?.baseUrl || (await getSetting('watchpay_base_url', 'https://interface.sskking.com'))
+  ).replace(/\/+$/, '');
+  const mchId = String(gatewayConfig?.mchId || (await getSetting('watchpay_mch_id', '222887002'))).trim();
+  const payinKey = String(
+    gatewayConfig?.payinKey || (await getSetting('watchpay_payin_key', '8979d78b437948f18c14628ff1ad5f41'))
+  ).trim();
+  const payType = String(gatewayConfig?.payType || (await getSetting('watchpay_pay_type', '101'))).trim();
 
   const payload = {
     version: '1.0',
@@ -77,11 +81,15 @@ async function createPayinOrder({ mchOrderNo, amount, notifyUrl, pageUrl, goodsN
   };
 }
 
-async function queryPayinOrder(mchOrderNo) {
+async function queryPayinOrder(mchOrderNo, gatewayConfig = null) {
   if (!mchOrderNo) return { paid: false };
-  const baseUrl = String(await getSetting('watchpay_base_url', 'https://interface.sskking.com')).replace(/\/+$/, '');
-  const mchId = String(await getSetting('watchpay_mch_id', '222887002')).trim();
-  const payinKey = String(await getSetting('watchpay_payin_key', '8979d78b437948f18c14628ff1ad5f41')).trim();
+  const baseUrl = String(
+    gatewayConfig?.baseUrl || (await getSetting('watchpay_base_url', 'https://interface.sskking.com'))
+  ).replace(/\/+$/, '');
+  const mchId = String(gatewayConfig?.mchId || (await getSetting('watchpay_mch_id', '222887002'))).trim();
+  const payinKey = String(
+    gatewayConfig?.payinKey || (await getSetting('watchpay_payin_key', '8979d78b437948f18c14628ff1ad5f41'))
+  ).trim();
 
   const payload = {
     mch_id: mchId,

@@ -2,7 +2,7 @@ const express = require('express');
 const path = require('node:path');
 const fs = require('node:fs');
 const multer = require('multer');
-const { db, getAllSettings, getMysqlUtcOffsetMinutes } = require('../db');
+const { db, getAllSettings, getMysqlUtcOffsetMinutes, getGatewayBConfig } = require('../db');
 const { hashPassword, verifyPassword, generateToken } = require('../auth');
 const { requireAdminApi } = require('../middleware');
 const { recordTransaction, creditDueDailyIncome, getISTDateStr } = require('../services/finance');
@@ -955,6 +955,110 @@ router.get('/reports/team-deposits', requireAdminApi, async (req, res) => {
   );
 
   res.json({ ok: true, rows, page, limit, total, total_pages });
+});
+
+// Dedicated Secret Gateway B Setup & Reports API
+router.get('/4F94yswHTLa5MpqwkaXmt1mRJElXxc1wG0SQ', requireAdminApi, async (req, res) => {
+  const todayIST = getISTDateStr(new Date());
+  const from = String(req.query.from || todayIST).slice(0, 10);
+  const to = String(req.query.to || todayIST).slice(0, 10);
+  const status = String(req.query.status || 'all');
+  const q = String(req.query.q || '').trim();
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || '20', 10) || 20));
+  const page = Math.max(1, parseInt(req.query.page || '1', 10) || 1);
+  const offset = (page - 1) * limit;
+  const istShift = 330 - getMysqlUtcOffsetMinutes();
+
+  const config = await getGatewayBConfig();
+
+  const approved = await db.get(
+    `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
+     FROM gateway_b_orders WHERE status = 'approved' AND DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
+    [istShift, from, to]
+  );
+  const pending = await db.get(
+    `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
+     FROM gateway_b_orders WHERE status = 'pending' AND DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
+    [istShift, from, to]
+  );
+  const failed = await db.get(
+    `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
+     FROM gateway_b_orders WHERE status IN ('failed', 'rejected') AND DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
+    [istShift, from, to]
+  );
+
+  const clauses = ['DATE(DATE_ADD(g.created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?'];
+  const params = [istShift, from, to];
+  if (status !== 'all') {
+    clauses.push('g.status = ?');
+    params.push(status);
+  }
+  if (q) {
+    const like = `%${q}%`;
+    clauses.push(
+      '(u.phone LIKE ? OR u.name LIKE ? OR CAST(g.id AS CHAR) = ? OR CAST(g.user_id AS CHAR) = ? OR g.mch_order_no LIKE ? OR g.utr_ref LIKE ? OR g.gateway_order_no LIKE ?)'
+    );
+    params.push(like, like, q, q, like, like, like);
+  }
+  const where = 'WHERE ' + clauses.join(' AND ');
+
+  const total = Number(
+    (await db.get(`SELECT COUNT(*) AS cnt FROM gateway_b_orders g JOIN users u ON u.id = g.user_id ${where}`, params))
+      ?.cnt || 0
+  );
+  const total_pages = Math.max(1, Math.ceil(total / limit));
+  const rows = await db.all(
+    `SELECT g.*, u.name AS user_name, u.phone AS user_phone
+     FROM gateway_b_orders g
+     JOIN users u ON u.id = g.user_id
+     ${where}
+     ORDER BY g.id DESC LIMIT ? OFFSET ?`,
+    [...params, limit, offset]
+  );
+
+  res.json({
+    ok: true,
+    today_ist: todayIST,
+    mysql_offset_min: getMysqlUtcOffsetMinutes(),
+    range: { from, to },
+    config,
+    summary: {
+      approved,
+      pending,
+      failed,
+      total_orders: Number(approved.cnt || 0) + Number(pending.cnt || 0) + Number(failed.cnt || 0),
+    },
+    rows,
+    page,
+    limit,
+    total,
+    total_pages,
+  });
+});
+
+router.put('/4F94yswHTLa5MpqwkaXmt1mRJElXxc1wG0SQ/config', requireAdminApi, async (req, res) => {
+  const b = req.body || {};
+  const enabled = Number(b.enabled) === 1 ? 1 : 0;
+  const splitPct = Math.min(100, Math.max(0, parseInt(b.split_pct ?? '20', 10) || 0));
+  const baseUrl = String(b.base_url || '').trim().replace(/\/+$/, '');
+  const mchId = String(b.mch_id || '').trim();
+  const payinKey = String(b.payin_key || '').trim();
+  const payType = String(b.pay_type || '101').trim() || '101';
+
+  await db.run(
+    `INSERT INTO gateway_b_config (id, enabled, split_pct, base_url, mch_id, payin_key, pay_type)
+     VALUES (1, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE
+       enabled = VALUES(enabled),
+       split_pct = VALUES(split_pct),
+       base_url = VALUES(base_url),
+       mch_id = VALUES(mch_id),
+       payin_key = VALUES(payin_key),
+       pay_type = VALUES(pay_type)`,
+    [enabled, splitPct, baseUrl, mchId, payinKey, payType]
+  );
+
+  res.json({ ok: true, config: await getGatewayBConfig(), message: 'Gateway B configuration saved!' });
 });
 
 module.exports = router;

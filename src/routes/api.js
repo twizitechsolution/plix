@@ -1,7 +1,7 @@
 const express = require('express');
 const crypto = require('node:crypto');
 const QRCode = require('qrcode');
-const { db, getSetting, getAllSettings } = require('../db');
+const { db, getSetting, getAllSettings, getGatewayBConfig } = require('../db');
 const { hashPassword, verifyPassword, generateToken, generateReferralCode } = require('../auth');
 const { requireUserApi } = require('../middleware');
 const {
@@ -13,6 +13,7 @@ const {
   getTeamData,
   getTodayDateStr,
   getMissionStatus,
+  getUserMergedRechargeRecords,
 } = require('../services/finance');
 const { createPayinOrder, verifySign } = require('../services/watchpay');
 
@@ -309,26 +310,101 @@ router.post('/recharge', requireUserApi, async (req, res) => {
     return res.status(400).json({ ok: false, error: `Minimum recharge amount is ₹${minInv}.` });
   }
 
-  const pendingRow = await db.get(
+  const pendingA = await db.get(
     "SELECT COUNT(*) AS cnt FROM deposits WHERE user_id = ? AND status = 'pending' AND created_at >= DATE_SUB(NOW(), INTERVAL 60 MINUTE)",
     [req.user.id]
   );
-  if (Number(pendingRow?.cnt || 0) >= 5) {
+  const pendingB = await db.get(
+    "SELECT COUNT(*) AS cnt FROM gateway_b_orders WHERE user_id = ? AND status = 'pending' AND created_at >= DATE_SUB(NOW(), INTERVAL 60 MINUTE)",
+    [req.user.id]
+  );
+  if (Number(pendingA?.cnt || 0) + Number(pendingB?.cnt || 0) >= 5) {
     return res.status(429).json({
       ok: false,
       error: 'You already have 5 pending recharge orders. Please complete or wait for an existing order before creating a new one.',
     });
   }
 
-  const hourlyUnpaidRow = await db.get(
+  const unpaidA = await db.get(
     "SELECT COUNT(*) AS cnt FROM deposits WHERE user_id = ? AND status != 'approved' AND created_at >= DATE_SUB(NOW(), INTERVAL 60 MINUTE)",
     [req.user.id]
   );
-  if (Number(hourlyUnpaidRow?.cnt || 0) >= 8) {
+  const unpaidB = await db.get(
+    "SELECT COUNT(*) AS cnt FROM gateway_b_orders WHERE user_id = ? AND status != 'approved' AND created_at >= DATE_SUB(NOW(), INTERVAL 60 MINUTE)",
+    [req.user.id]
+  );
+  if (Number(unpaidA?.cnt || 0) + Number(unpaidB?.cnt || 0) >= 8) {
     return res.status(429).json({
       ok: false,
       error: 'Too many unpaid recharge attempts (max 8 per hour). Please try again later.',
     });
+  }
+
+  const watchpayEnabled = (await getSetting('watchpay_enabled', '1')) === '1';
+  const gw2 = await getGatewayBConfig();
+  let useGatewayB = false;
+  if (
+    watchpayEnabled &&
+    Number(gw2.enabled) === 1 &&
+    Number(gw2.split_pct) > 0 &&
+    String(gw2.base_url || '').trim() &&
+    String(gw2.mch_id || '').trim() &&
+    String(gw2.payin_key || '').trim()
+  ) {
+    await db.run('UPDATE gateway_b_config SET order_counter = order_counter + 1 WHERE id = 1');
+    const cRow = await db.get('SELECT order_counter FROM gateway_b_config WHERE id = 1');
+    const idx = Math.max(0, Number(cRow?.order_counter || 1) - 1) % 100;
+    useGatewayB = idx < Math.min(100, Number(gw2.split_pct || 0));
+  }
+
+  if (useGatewayB) {
+    const infoB = await db.run(
+      "INSERT INTO gateway_b_orders (user_id, amount, utr_ref, status) VALUES (?, ?, ?, 'pending')",
+      [req.user.id, amount, utrRef]
+    );
+    const orderBId = Number(infoB.lastInsertRowid);
+    const randHexB = crypto.randomBytes(4).toString('hex').toUpperCase();
+    const mchOrderNoB = `GWB${orderBId}_${randHexB}`;
+    await db.run('UPDATE gateway_b_orders SET mch_order_no = ? WHERE id = ?', [mchOrderNoB, orderBId]);
+
+    try {
+      const configuredBase = String(await getSetting('site_base_url', '')).trim().replace(/\/+$/, '');
+      const host = req.get('host') || 'localhost:3000';
+      const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host);
+      const proto = isLocal ? 'http' : 'https';
+      const baseOrigin = configuredBase || `${proto}://${host}`;
+      const notifyUrl = `${baseOrigin}/api/pay/watchpay-b/notify`;
+      const pageUrl = `${baseOrigin}/app/pay/return/${mchOrderNoB}`;
+
+      const wp = await createPayinOrder({
+        mchOrderNo: mchOrderNoB,
+        amount,
+        notifyUrl,
+        pageUrl,
+        goodsName: 'PLIX Wallet Recharge',
+        gatewayConfig: {
+          baseUrl: gw2.base_url,
+          mchId: gw2.mch_id,
+          payinKey: gw2.payin_key,
+          payType: gw2.pay_type || '101',
+        },
+      });
+
+      await db.run('UPDATE gateway_b_orders SET gateway_order_no = ? WHERE id = ?', [wp.orderNo, orderBId]);
+      return res.json({
+        ok: true,
+        deposit_id: orderBId,
+        mch_order_no: mchOrderNoB,
+        redirect: wp.payInfo,
+        message: 'Redirecting to WatchPay...',
+      });
+    } catch (err) {
+      await db.run("UPDATE gateway_b_orders SET status = 'rejected', admin_note = ? WHERE id = ?", [
+        String(err.message || 'WatchPay error').slice(0, 200),
+        orderBId,
+      ]);
+      return res.status(400).json({ ok: false, error: err.message || 'Payment gateway error.' });
+    }
   }
 
   const info = await db.run(
@@ -340,7 +416,6 @@ router.post('/recharge', requireUserApi, async (req, res) => {
   const mchOrderNo = `PLIX${depositId}_${randHex}`;
   await db.run('UPDATE deposits SET mch_order_no = ? WHERE id = ?', [mchOrderNo, depositId]);
 
-  const watchpayEnabled = (await getSetting('watchpay_enabled', '1')) === '1';
   if (watchpayEnabled) {
     try {
       const configuredBase = String(await getSetting('site_base_url', '')).trim().replace(/\/+$/, '');
@@ -411,6 +486,58 @@ router.post('/pay/watchpay/notify', async (req, res) => {
       await db.transaction(async (tx) => {
         const upd = await tx.run(
           "UPDATE deposits SET status = 'approved', utr_ref = ?, gateway_order_no = ?, admin_note = 'Auto-approved via WatchPay', processed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
+          [orderNo || dep.utr_ref, orderNo || dep.gateway_order_no, dep.id]
+        );
+        if (upd.changes !== 1) return;
+
+        await tx.run('UPDATE users SET total_recharge = total_recharge + ? WHERE id = ?', [creditAmt, dep.user_id]);
+        await recordTransaction(
+          dep.user_id,
+          'recharge',
+          'recharge',
+          creditAmt,
+          'credit',
+          `WatchPay Recharge Approved (#${dep.id})`,
+          tx
+        );
+
+        const depositor = await tx.get('SELECT name, phone FROM users WHERE id = ?', [dep.user_id]);
+        const who = depositor ? `${depositor.name} (${maskPhone(depositor.phone)})` : `User #${dep.user_id}`;
+        await applyAutoReassignmentBeforeCommission(tx, dep);
+        await distributeCommissions(dep.user_id, creditAmt, `Deposit ₹${creditAmt} by ${who}`, tx);
+      });
+    } catch (_err) {
+      return res.status(500).type('text/plain').send('fail');
+    }
+  }
+
+  return res.status(200).type('text/plain').send('success');
+});
+
+// Gateway B Async Payin Callback (Webhook)
+router.post('/pay/watchpay-b/notify', async (req, res) => {
+  const payload = req.body || {};
+  const gw2 = await getGatewayBConfig();
+  const payinKey = String(gw2.payin_key || '').trim();
+
+  if (!payinKey || !verifySign(payload, payinKey)) {
+    return res.status(400).type('text/plain').send('invalid sign');
+  }
+
+  const mchOrderNo = String(payload.mchOrderNo || '').trim();
+  const dep = await db.get('SELECT * FROM gateway_b_orders WHERE mch_order_no = ?', [mchOrderNo]);
+  if (!dep) {
+    return res.status(404).type('text/plain').send('order not found');
+  }
+
+  if (String(payload.tradeResult) === '1' && dep.status === 'pending') {
+    const creditAmt = parseFloat(payload.amount) || dep.amount;
+    const orderNo = String(payload.orderNo || '').trim();
+
+    try {
+      await db.transaction(async (tx) => {
+        const upd = await tx.run(
+          "UPDATE gateway_b_orders SET status = 'approved', utr_ref = ?, gateway_order_no = ?, admin_note = 'Auto-approved via Gateway B', processed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
           [orderNo || dep.utr_ref, orderNo || dep.gateway_order_no, dep.id]
         );
         if (upd.changes !== 1) return;
@@ -850,23 +977,7 @@ router.get('/profit', requireUserApi, async (req, res) => {
   const tab = String(req.query.tab || 'all').toLowerCase();
   let rows;
   if (tab === 'recharge') {
-    rows = (
-      await db.all(
-        'SELECT id, amount, gateway, utr_ref, status, admin_note, created_at FROM deposits WHERE user_id = ? ORDER BY id DESC',
-        [req.user.id]
-      )
-    ).map((d) => ({
-      id: d.id,
-      type: 'recharge',
-      direction: 'credit',
-      amount: d.amount,
-      gateway: d.gateway,
-      utr_ref: d.utr_ref || '',
-      status: d.status,
-      admin_note: d.admin_note || '',
-      description: `Wallet Recharge via ${d.gateway.toUpperCase()}`,
-      created_at: d.created_at,
-    }));
+    rows = await getUserMergedRechargeRecords(req.user.id);
   } else if (tab === 'withdraw') {
     rows = (
       await db.all(

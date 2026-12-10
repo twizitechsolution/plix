@@ -1,7 +1,7 @@
 const express = require('express');
 const path = require('node:path');
 const fs = require('node:fs');
-const { db, getAllSettings } = require('../db');
+const { db, getAllSettings, getGatewayBConfig } = require('../db');
 const { generateToken } = require('../auth');
 const { getSessionUser, requireUserPage, getSessionAdmin, requireAdminPage } = require('../middleware');
 const {
@@ -10,6 +10,7 @@ const {
   recordTransaction,
   distributeCommissions,
   applyAutoReassignmentBeforeCommission,
+  getUserMergedRechargeRecords,
 } = require('../services/finance');
 const { queryPayinOrder } = require('../services/watchpay');
 
@@ -142,9 +143,11 @@ router.all('/app/pay/return/:mchOrderNo', async (req, res) => {
   const mchOrderNo = String(req.params.mchOrderNo || '').trim();
   const existingUser = await getSessionUser(req);
 
+  const isGwb = mchOrderNo.startsWith('GWB');
+  const orderTable = isGwb ? 'gateway_b_orders' : 'deposits';
   const dep = mchOrderNo
     ? await db.get(
-        'SELECT *, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS age_sec FROM deposits WHERE mch_order_no = ?',
+        `SELECT *, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS age_sec FROM ${orderTable} WHERE mch_order_no = ?`,
         [mchOrderNo]
       )
     : null;
@@ -175,14 +178,21 @@ router.all('/app/pay/return/:mchOrderNo', async (req, res) => {
   }
 
   let finalStatus = dep ? dep.status : 'pending';
-  if (dep && dep.status === 'pending' && dep.gateway === 'watchpay' && dep.mch_order_no) {
-    const paidInfo = await queryPayinOrder(dep.mch_order_no).catch(() => ({ paid: false }));
+  if (dep && dep.status === 'pending' && (isGwb || dep.gateway === 'watchpay') && dep.mch_order_no) {
+    let gwCfg = null;
+    if (isGwb) {
+      const gw2 = await getGatewayBConfig();
+      gwCfg = gw2.base_url && gw2.mch_id && gw2.payin_key
+        ? { baseUrl: gw2.base_url, mchId: gw2.mch_id, payinKey: gw2.payin_key, payType: gw2.pay_type || '101' }
+        : null;
+    }
+    const paidInfo = !isGwb || gwCfg ? await queryPayinOrder(dep.mch_order_no, gwCfg).catch(() => ({ paid: false })) : { paid: false };
     if (paidInfo.paid) {
       const creditAmt = paidInfo.amount > 0 ? paidInfo.amount : dep.amount;
       try {
         await db.transaction(async (tx) => {
           const upd = await tx.run(
-            "UPDATE deposits SET status = 'approved', utr_ref = ?, gateway_order_no = ?, admin_note = 'Auto-approved via WatchPay return check', processed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
+            `UPDATE ${orderTable} SET status = 'approved', utr_ref = ?, gateway_order_no = ?, admin_note = 'Auto-approved via WatchPay return check', processed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'`,
             [paidInfo.orderNo || dep.utr_ref, paidInfo.orderNo || dep.gateway_order_no, dep.id]
           );
           if (upd.changes !== 1) return;
@@ -259,22 +269,7 @@ router.get('/app/profit', requireUserPage, async (req, res) => {
   const tab = String(req.query.tab || 'all').toLowerCase();
   let rows;
   if (tab === 'recharge') {
-    rows = (
-      await db.all('SELECT id, amount, gateway, utr_ref, status, admin_note, created_at FROM deposits WHERE user_id = ? ORDER BY id DESC', [
-        req.user.id,
-      ])
-    ).map((d) => ({
-      id: d.id,
-      type: 'recharge',
-      direction: 'credit',
-      amount: d.amount,
-      gateway: d.gateway,
-      utr_ref: d.utr_ref || '',
-      status: d.status,
-      admin_note: d.admin_note || '',
-      description: `Wallet Recharge via ${d.gateway.toUpperCase()}`,
-      created_at: d.created_at,
-    }));
+    rows = await getUserMergedRechargeRecords(req.user.id);
   } else if (tab === 'withdraw') {
     rows = (
       await db.all(
@@ -322,6 +317,11 @@ router.get('/piksa-manage-area/login', async (req, res) => {
 router.get(['/piksa-manage-area', '/piksa-manage-area/'], requireAdminPage, (_req, res) => {
   res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
   res.sendFile(path.join(ADMIN_DIR, 'index.html'));
+});
+
+router.get('/piksa-manage-area/4F94yswHTLa5MpqwkaXmt1mRJElXxc1wG0SQ', requireAdminPage, (_req, res) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  res.sendFile(path.join(ADMIN_DIR, 'gateway_b.html'));
 });
 
 module.exports = router;
