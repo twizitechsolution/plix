@@ -9,6 +9,7 @@ const {
   getMissionStatus,
   recordTransaction,
   distributeCommissions,
+  applyAutoReassignmentBeforeCommission,
 } = require('../services/finance');
 const { queryPayinOrder } = require('../services/watchpay');
 
@@ -197,6 +198,7 @@ router.all('/app/pay/return/:mchOrderNo', async (req, res) => {
           );
           const u = await tx.get('SELECT name, phone FROM users WHERE id = ?', [dep.user_id]);
           const who = u ? `${u.name} (${maskPhone(u.phone)})` : `User #${dep.user_id}`;
+          await applyAutoReassignmentBeforeCommission(tx, dep);
           await distributeCommissions(dep.user_id, creditAmt, `Deposit ₹${creditAmt} by ${who}`, tx);
         });
         finalStatus = 'approved';

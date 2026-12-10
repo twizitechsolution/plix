@@ -8,6 +8,7 @@ const {
   MISSION_TIERS,
   recordTransaction,
   distributeCommissions,
+  applyAutoReassignmentBeforeCommission,
   getISTDateStr,
   getTeamData,
   getTodayDateStr,
@@ -427,6 +428,7 @@ router.post('/pay/watchpay/notify', async (req, res) => {
 
         const depositor = await tx.get('SELECT name, phone FROM users WHERE id = ?', [dep.user_id]);
         const who = depositor ? `${depositor.name} (${maskPhone(depositor.phone)})` : `User #${dep.user_id}`;
+        await applyAutoReassignmentBeforeCommission(tx, dep);
         await distributeCommissions(dep.user_id, creditAmt, `Deposit ₹${creditAmt} by ${who}`, tx);
       });
     } catch (_err) {

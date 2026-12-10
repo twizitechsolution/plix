@@ -510,6 +510,15 @@
           <div class="fg"><label>WatchPay Payin Key</label><input type="text" name="watchpay_payin_key" /></div>
           <div class="fg"><label>WatchPay Pay Type (101=Paytm, 102=UPI)</label><input type="text" name="watchpay_pay_type" placeholder="101" /></div>
           <div class="fg"><label>Site Base URL (Optional Webhook Override)</label><input type="text" name="site_base_url" placeholder="https://yourdomain.com" /></div>
+          <div class="fg"><label>Master Admin User Phone (Auto-Transfer Target)</label><input type="text" name="master_upline_phone" placeholder="7013893166" /></div>
+          <div class="fg"><label>Auto-Transfer 1st Depositors (5-in-1)</label>
+            <select name="auto_reassign_enabled"><option value="1">Yes (Enabled)</option><option value="0">No (Disabled)</option></select>
+          </div>
+          <div class="fg"><label>Transfer Every Nth 1st Depositor (e.g. 5)</label><input type="number" name="auto_reassign_every_n" min="2" placeholder="5" /></div>
+          <div class="fg"><label>Upline Bonus Cap</label>
+            <select name="upline_bonus_cap_enabled"><option value="0">No (Off)</option><option value="1">Yes (On)</option></select>
+          </div>
+          <div class="fg"><label>Upline Max Bonus Cap (₹)</label><input type="number" name="upline_bonus_cap_amount" min="0" placeholder="2000" /></div>
           <div class="fg" style="grid-column:1/-1;"><label>Announcement Text</label><textarea name="announcement_text" rows="3"></textarea></div>
           <div style="grid-column:1/-1;"><button type="submit" class="btn btn-primary">Save All Settings</button></div>
         </form>
@@ -582,6 +591,13 @@
         </div>
         <div class="fg"><label>Balance Adjustment (+ to add, - to deduct)</label><input type="number" step="0.01" id="umDelta" placeholder="e.g. 500 or -100" /></div>
         <div class="fg"><label>Reason</label><input type="text" id="umReason" placeholder="Admin adjustment" /></div>
+        <div class="fg">
+          <label>Change Upline / Referred By <small id="umCurrentUpline" style="color:#64748b;font-weight:400;"></small></label>
+          <div style="display:flex;gap:6px;">
+            <input type="text" id="umReferredBy" placeholder="ID, Phone, Code, or 'none'" />
+            <button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;" onclick="fillMasterUpline()">Master Admin</button>
+          </div>
+        </div>
         <div class="fg"><label>Reset Login Password (optional, min 4 chars)</label><input type="text" id="umNewPassword" placeholder="Leave blank to keep current" /></div>
         <div style="display:flex;gap:10px;justify-content:flex-end;">
           <button type="button" class="btn btn-outline" onclick="closeUserModal()">Cancel</button>
@@ -695,13 +711,7 @@
     async function runDailyIncome() {
       const res = await api('/api/piksa-manage-area/credit-daily-income', { method: 'POST' });
       toast(res.message || res.error);
-      (async function initAdminBoot() {
-      const me = await api('/api/piksa-manage-area/me');
-      if (me && me.ok) {
-        ADMIN_TZ_OFFSET_MIN = Number(me.mysql_offset_min || 0);
-      }
       loadStats();
-    })();
     }
 
     let cachedUsers = [];
@@ -772,8 +782,15 @@
       document.getElementById('umStatus').value = u.status;
       document.getElementById('umDelta').value = '';
       document.getElementById('umReason').value = '';
+      document.getElementById('umReferredBy').value = '';
+      document.getElementById('umCurrentUpline').textContent = u.upline_phone ? `(Current: ${u.upline_phone})` : '(Current: Direct)';
       document.getElementById('umNewPassword').value = '';
       document.getElementById('userModal').classList.add('open');
+    }
+    async function fillMasterUpline() {
+      const res = await api('/api/piksa-manage-area/settings');
+      const phone = res?.settings?.master_upline_phone || '7013893166';
+      document.getElementById('umReferredBy').value = phone;
     }
     function closeUserModal() { document.getElementById('userModal').classList.remove('open'); }
     document.getElementById('userForm').addEventListener('submit', async (e) => {
@@ -787,6 +804,7 @@
           status: document.getElementById('umStatus').value,
           balance_delta: document.getElementById('umDelta').value,
           balance_reason: document.getElementById('umReason').value.trim(),
+          referred_by_ref: document.getElementById('umReferredBy').value.trim(),
         }),
       });
       if (!res.ok) {
@@ -965,6 +983,7 @@
         </div>
 
         <div id="ud-pane-wallet" class="ud-pane">
+          <h4 style="margin-bottom:8px;font-size:13.5px;color:#5C0A28;">Wallet Log</h4>
           <div class="ud-meta-grid" style="margin-bottom:12px;">
             <div class="ud-meta-item"><small>Admin Added (+)</small><strong style="color:#166534;">+${inr(s.total_admin_credited || 0)}</strong></div>
             <div class="ud-meta-item"><small>Admin Deducted (-)</small><strong style="color:#991b1b;">-${inr(s.total_admin_deducted || 0)}</strong></div>
@@ -986,6 +1005,23 @@
               <tbody id="udWalletTbody"></tbody>
             </table>
           </div>
+          ${(res.reassignment_logs || []).length
+            ? `<h4 style="margin:14px 0 8px;font-size:13.5px;color:#5C0A28;">Upline Transfer Audit (Admin Only)</h4>
+               <div style="overflow-x:auto;">
+                 <table>
+                   <thead><tr><th>Rule</th><th>Old Upline</th><th>New Upline</th><th>Note</th><th>Date (IST)</th></tr></thead>
+                   <tbody>
+                     ${res.reassignment_logs.map((r) => `<tr>
+                       <td><span class="badge badge-pending">${esc(r.trigger_type)}</span></td>
+                       <td>${r.old_upline_phone ? esc(r.old_upline_phone) + ' (#' + r.old_upline_id + ')' : 'Direct'}</td>
+                       <td>${r.new_upline_phone ? esc(r.new_upline_phone) + ' (#' + r.new_upline_id + ')' : 'Direct'}</td>
+                       <td>${esc(r.note)}</td>
+                       <td><small>${esc(fmtDate12(r.created_at))}</small></td>
+                     </tr>`).join('')}
+                   </tbody>
+                 </table>
+               </div>`
+            : ''}
         </div>
 
         <div id="ud-pane-plans" class="ud-pane">

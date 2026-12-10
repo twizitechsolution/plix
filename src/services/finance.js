@@ -248,6 +248,7 @@ async function reconcilePendingDeposits() {
               );
               const u = await tx.get('SELECT name, phone FROM users WHERE id = ?', [dep.user_id]);
               const who = u ? `${u.name} (${u.phone})` : `User #${dep.user_id}`;
+              await applyAutoReassignmentBeforeCommission(tx, dep);
               await distributeCommissions(dep.user_id, creditAmt, `Deposit ₹${creditAmt} by ${who}`, tx);
               approved += 1;
             });
@@ -270,10 +271,85 @@ async function reconcilePendingDeposits() {
   }
 }
 
+async function applyAutoReassignmentBeforeCommission(tx, dep) {
+  const autoEnabled = (await getSetting('auto_reassign_enabled', '1')) === '1';
+  const capEnabled = (await getSetting('upline_bonus_cap_enabled', '0')) === '1';
+  if (!autoEnabled && !capEnabled) return { reassigned: false };
+
+  const masterPhone = String(await getSetting('master_upline_phone', '7013893166')).trim().replace(/^\+91/, '');
+  if (!masterPhone) return { reassigned: false };
+
+  const masterUser = await tx.get("SELECT id FROM users WHERE phone = ? AND status = 'active'", [masterPhone]);
+  if (!masterUser) return { reassigned: false };
+
+  const depositor = await tx.get('SELECT id, referred_by FROM users WHERE id = ? FOR UPDATE', [dep.user_id]);
+  if (!depositor || !depositor.referred_by) return { reassigned: false };
+  if (depositor.id === masterUser.id || depositor.referred_by === masterUser.id) {
+    return { reassigned: false };
+  }
+
+  // Strictly first-time depositors only (never move 2nd+ time depositors)
+  const prevRow = await tx.get(
+    "SELECT COUNT(*) AS cnt FROM deposits WHERE user_id = ? AND status = 'approved' AND id != ?",
+    [dep.user_id, dep.id]
+  );
+  if (Number(prevRow?.cnt || 0) > 0) {
+    return { reassigned: false };
+  }
+
+  const upline = await tx.get('SELECT id, first_deposit_counter FROM users WHERE id = ? FOR UPDATE', [
+    depositor.referred_by,
+  ]);
+  if (!upline) return { reassigned: false };
+
+  let reason = '';
+
+  if (capEnabled) {
+    const capAmount = parseFloat(await getSetting('upline_bonus_cap_amount', '0')) || 0;
+    if (capAmount > 0) {
+      const commRow = await tx.get(
+        "SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE user_id = ? AND type = 'commission'",
+        [upline.id]
+      );
+      if (Number(commRow?.total || 0) >= capAmount) {
+        reason = 'bonus_cap';
+      }
+    }
+  }
+
+  if (!reason && autoEnabled) {
+    const everyN = Math.max(2, parseInt(await getSetting('auto_reassign_every_n', '5'), 10) || 5);
+    const nextCount = Number(upline.first_deposit_counter || 0) + 1;
+    await tx.run('UPDATE users SET first_deposit_counter = ? WHERE id = ?', [nextCount, upline.id]);
+    if (nextCount % everyN === 0) {
+      reason = `ratio_${everyN}`;
+    }
+  }
+
+  if (!reason) return { reassigned: false };
+
+  await tx.run('UPDATE users SET referred_by = ? WHERE id = ?', [masterUser.id, depositor.id]);
+  await tx.run(
+    `INSERT INTO reassignment_logs (user_id, old_upline_id, new_upline_id, trigger_type, deposit_id, note)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [
+      depositor.id,
+      upline.id,
+      masterUser.id,
+      reason,
+      dep.id,
+      `Auto-transferred (${reason}) on 1st deposit #${dep.id} (₹${dep.amount})`,
+    ]
+  );
+
+  return { reassigned: true, oldUplineId: upline.id, newUplineId: masterUser.id, reason };
+}
+
 module.exports = {
   MISSION_TIERS,
   recordTransaction,
   distributeCommissions,
+  applyAutoReassignmentBeforeCommission,
   creditDueDailyIncome,
   getISTDateStr,
   getTeamData,

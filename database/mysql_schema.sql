@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
   plain_password VARCHAR(255) NOT NULL DEFAULT '',
   referral_code VARCHAR(32) NOT NULL UNIQUE,
   referred_by INT NULL,
+  first_deposit_counter INT NOT NULL DEFAULT 0,
   vip_level VARCHAR(32) NOT NULL DEFAULT 'VIP0',
   balance DOUBLE NOT NULL DEFAULT 0,
   commission_balance DOUBLE NOT NULL DEFAULT 0,
@@ -159,4 +160,17 @@ CREATE TABLE IF NOT EXISTS mission_claims (
 CREATE TABLE IF NOT EXISTS settings (
   `key` VARCHAR(100) PRIMARY KEY,
   value TEXT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS reassignment_logs (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  old_upline_id INT NULL,
+  new_upline_id INT NULL,
+  trigger_type VARCHAR(32) NOT NULL,
+  deposit_id INT NULL,
+  note VARCHAR(255) NOT NULL DEFAULT '',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_reassign_user (user_id),
+  CONSTRAINT fk_reassign_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -92,6 +92,15 @@ async function initSchema() {
     await db.run('ALTER TABLE withdrawals ADD COLUMN from_commission DOUBLE NOT NULL DEFAULT 0 AFTER net_amount');
   }
 
+  const firstDepCol = await db.get(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'users' AND COLUMN_NAME = 'first_deposit_counter'`,
+    [dbName]
+  );
+  if (!firstDepCol) {
+    await db.run('ALTER TABLE users ADD COLUMN first_deposit_counter INT NOT NULL DEFAULT 0 AFTER referred_by');
+  }
+
   const adminBackfill = await db.get("SELECT value FROM settings WHERE `key` = 'backfilled_admin_direct_withdraw'");
   if (!adminBackfill) {
     await db.run(
@@ -130,6 +139,11 @@ async function seedData() {
     watchpay_payin_key: '8979d78b437948f18c14628ff1ad5f41',
     watchpay_pay_type: '101',
     site_base_url: '',
+    master_upline_phone: '7013893166',
+    auto_reassign_enabled: '1',
+    auto_reassign_every_n: '5',
+    upline_bonus_cap_enabled: '0',
+    upline_bonus_cap_amount: '2000',
     announcement_text:
       '🙏 WELCOME TO PLIX 🙏 PLIX is offering All Plan Daily Income Daily Withdraw. Become a return partner by investing in PLIX today and secure your future. Thank you for joining us.',
   };

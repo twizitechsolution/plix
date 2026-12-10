@@ -124,17 +124,21 @@ router.get('/users', requireAdminApi, async (req, res) => {
   let params = [];
   if (q) {
     const like = `%${q}%`;
-    whereSql = 'WHERE phone LIKE ? OR name LIKE ? OR CAST(id AS CHAR) = ? OR referral_code LIKE ?';
+    whereSql = 'WHERE u.phone LIKE ? OR u.name LIKE ? OR CAST(u.id AS CHAR) = ? OR u.referral_code LIKE ?';
     params = [like, like, q, like];
   }
 
-  const countRow = await db.get(`SELECT COUNT(*) AS cnt FROM users ${whereSql}`, params);
+  const countRow = await db.get(`SELECT COUNT(*) AS cnt FROM users u ${whereSql}`, params);
   const total = Number(countRow?.cnt || 0);
   const total_pages = Math.max(1, Math.ceil(total / limit));
   const users = await db.all(
-    `SELECT id, name, phone, plain_password, referral_code, referred_by, vip_level, balance, total_recharge, total_withdraw, status, created_at
-     FROM users ${whereSql}
-     ORDER BY id DESC LIMIT ? OFFSET ?`,
+    `SELECT u.id, u.name, u.phone, u.plain_password, u.referral_code, u.referred_by,
+            up.phone AS upline_phone, up.referral_code AS upline_code,
+            u.vip_level, u.balance, u.total_recharge, u.total_withdraw, u.status, u.created_at
+     FROM users u
+     LEFT JOIN users up ON up.id = u.referred_by
+     ${whereSql}
+     ORDER BY u.id DESC LIMIT ? OFFSET ?`,
     [...params, limit, offset]
   );
 
@@ -146,7 +150,7 @@ router.patch('/users/:id', requireAdminApi, async (req, res) => {
   const user = await db.get('SELECT * FROM users WHERE id = ?', [userId]);
   if (!user) return res.status(404).json({ ok: false, error: 'User not found.' });
 
-  const { status, vip_level, name, balance_delta, balance_reason } = req.body || {};
+  const { status, vip_level, name, balance_delta, balance_reason, referred_by_ref } = req.body || {};
   if (status && ['active', 'banned'].includes(status)) {
     await db.run('UPDATE users SET status = ? WHERE id = ?', [status, userId]);
   }
@@ -155,6 +159,31 @@ router.patch('/users/:id', requireAdminApi, async (req, res) => {
   }
   if (name) {
     await db.run('UPDATE users SET name = ? WHERE id = ?', [String(name).trim(), userId]);
+  }
+  if (referred_by_ref !== undefined && String(referred_by_ref).trim() !== '') {
+    const rawRef = String(referred_by_ref).trim();
+    let newUplineId = null;
+    if (rawRef.toLowerCase() !== 'none') {
+      const cleanPhone = rawRef.replace(/^\+91/, '');
+      const target = await db.get(
+        'SELECT id FROM users WHERE CAST(id AS CHAR) = ? OR phone = ? OR UPPER(referral_code) = UPPER(?)',
+        [rawRef, cleanPhone, rawRef]
+      );
+      if (!target) {
+        return res.status(400).json({ ok: false, error: `Target upline "${rawRef}" not found.` });
+      }
+      if (target.id === userId) {
+        return res.status(400).json({ ok: false, error: 'A user cannot be referred by themselves.' });
+      }
+      newUplineId = target.id;
+    }
+    if ((user.referred_by || null) !== newUplineId) {
+      await db.run('UPDATE users SET referred_by = ? WHERE id = ?', [newUplineId, userId]);
+      await db.run(
+        "INSERT INTO reassignment_logs (user_id, old_upline_id, new_upline_id, trigger_type, note) VALUES (?, ?, ?, 'manual', ?)",
+        [userId, user.referred_by || null, newUplineId, 'Manual admin upline reassignment']
+      );
+    }
   }
   if (balance_delta !== undefined && balance_delta !== null && balance_delta !== '') {
     const delta = parseFloat(balance_delta);
@@ -304,6 +333,15 @@ router.get('/users/:id/details', requireAdminApi, async (req, res) => {
     total_deposit: sumBy(team, (u) => u.approved_deposit),
   };
 
+  const reassignment_logs = await db.all(
+    `SELECT r.*, ou.phone AS old_upline_phone, nu.phone AS new_upline_phone
+     FROM reassignment_logs r
+     LEFT JOIN users ou ON ou.id = r.old_upline_id
+     LEFT JOIN users nu ON nu.id = r.new_upline_id
+     WHERE r.user_id = ? ORDER BY r.id DESC LIMIT 50`,
+    [userId]
+  );
+
   res.json({
     ok: true,
     user,
@@ -316,6 +354,7 @@ router.get('/users/:id/details', requireAdminApi, async (req, res) => {
     transactions,
     team,
     team_summary,
+    reassignment_logs,
   });
 });
 
