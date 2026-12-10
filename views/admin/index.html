@@ -181,6 +181,49 @@
     @media (max-width: 560px) {
       .rep-kpi-row { grid-template-columns: 1fr; }
     }
+
+    /* Executive Platform Settings Layout */
+    .set-stack { display: flex; flex-direction: column; gap: 16px; }
+    .set-card {
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 20px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+    }
+    .set-card-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px solid #f1f5f9;
+    }
+    .set-card-title {
+      display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 700; color: #0f172a;
+    }
+    .set-card-ico {
+      width: 34px; height: 34px; border-radius: 9px; background: #FFF1F2; color: #9E1946;
+      display: inline-flex; align-items: center; justify-content: center; font-size: 15px;
+    }
+    .set-card-sub { font-size: 12px; color: #64748b; }
+    .set-grid {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 16px; align-items: end;
+    }
+    .set-grid .fg label {
+      font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 6px;
+    }
+    .set-grid .fg input, .set-grid .fg select, .set-grid .fg textarea {
+      background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 9px; padding: 10px 12px;
+      font-size: 13.5px; color: #0f172a; transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+    }
+    .set-grid .fg input:focus, .set-grid .fg select:focus, .set-grid .fg textarea:focus {
+      outline: none; background: #fff; border-color: #9E1946; box-shadow: 0 0 0 3px rgba(158, 25, 70, 0.1);
+    }
+    .set-save-bar {
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px 20px;
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+    }
+    @media (max-width: 960px) {
+      .set-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 600px) {
+      .set-grid { grid-template-columns: 1fr; }
+    }
     #adminToast {
       position: fixed; bottom: 24px; right: 24px; background: #5C0A28; color: #fff;
       padding: 12px 18px; border-radius: 10px; font-size: 13px; font-weight: 500;
@@ -224,7 +267,7 @@
       <button class="sb-item active" onclick="showSection('dashboard', this)"><i class="fa-solid fa-chart-pie"></i> Dashboard</button>
       <button class="sb-item" onclick="showSection('users', this)"><i class="fa-solid fa-users"></i> Users</button>
       <button class="sb-item" onclick="showSection('plans', this)"><i class="fa-solid fa-cubes"></i> Plans</button>
-      <button class="sb-item" onclick="showSection('deposits', this)"><i class="fa-solid fa-arrow-down-to-line"></i> Deposits</button>
+      <button class="sb-item" onclick="showSection('deposits', this)"><i class="fa-solid fa-circle-arrow-down"></i> Deposits</button>
       <button class="sb-item" onclick="showSection('withdrawals', this)"><i class="fa-solid fa-money-bill-transfer"></i> Withdrawals</button>
       <button class="sb-item" onclick="showSection('checkins', this)"><i class="fa-solid fa-gift"></i> Check-in Codes</button>
       <button class="sb-item" onclick="showSection('reports', this)"><i class="fa-solid fa-file-csv"></i> Reports</button>
@@ -487,47 +530,114 @@
 
     <!-- SETTINGS -->
     <section id="sec-settings" class="section">
-      <div class="topbar"><h2>Platform Settings</h2></div>
-      <div class="panel">
-        <form id="settingsForm" class="form-grid">
-          <div class="fg"><label>Min Withdrawal (₹)</label><input type="number" name="min_withdrawal" /></div>
-          <div class="fg"><label>Max Withdrawal (₹)</label><input type="number" name="max_withdrawal" /></div>
-          <div class="fg"><label>Withdrawal Fee (%)</label><input type="number" name="withdrawal_fee_pct" /></div>
-          <div class="fg"><label>Withdraw Start Time (12h AM/PM)</label><input type="text" name="withdrawal_start_hour" placeholder="07:00 AM" /></div>
-          <div class="fg"><label>Withdraw End Time (12h AM/PM)</label><input type="text" name="withdrawal_end_hour" placeholder="06:00 PM" /></div>
-          <div class="fg"><label>Require Plan for Withdraw (1/0)</label><input type="number" name="require_plan_for_withdraw" min="0" max="1" /></div>
-          <div class="fg"><label>Min Investment / Recharge (₹)</label><input type="number" name="min_investment" /></div>
-          <div class="fg"><label>Level 1 Commission (%)</label><input type="number" name="comm_l1_pct" /></div>
-          <div class="fg"><label>Level 2 Commission (%)</label><input type="number" name="comm_l2_pct" /></div>
-          <div class="fg"><label>Level 3 Commission (%)</label><input type="number" name="comm_l3_pct" /></div>
-          <div class="fg"><label>Telegram Channel URL</label><input type="text" name="telegram_channel" /></div>
-          <div class="fg"><label>Telegram Support URL</label><input type="text" name="telegram_support" /></div>
-          <div class="fg"><label>UPI ID (for Manual Recharge)</label><input type="text" name="upi_id" placeholder="e.g. 9234502187@mbkns" /></div>
-          <div class="fg"><label>UPI Payee Name</label><input type="text" name="upi_name" placeholder="PLIX Pay" /></div>
-          <div class="fg"><label>WatchPay Auto Gateway (1=On, 0=Manual)</label><input type="number" name="watchpay_enabled" min="0" max="1" /></div>
-          <div class="fg"><label>WatchPay Base URL</label><input type="text" name="watchpay_base_url" placeholder="https://interface.sskking.com" /></div>
-          <div class="fg"><label>WatchPay Merchant ID (mch_id)</label><input type="text" name="watchpay_mch_id" placeholder="222887002" /></div>
-          <div class="fg"><label>WatchPay Payin Key</label><input type="text" name="watchpay_payin_key" /></div>
-          <div class="fg"><label>WatchPay Pay Type (101=Paytm, 102=UPI)</label><input type="text" name="watchpay_pay_type" placeholder="101" /></div>
-          <div class="fg"><label>Site Base URL (Optional Webhook Override)</label><input type="text" name="site_base_url" placeholder="https://yourdomain.com" /></div>
-          <div class="fg"><label>Master Admin User Phone (Auto-Transfer Target)</label><input type="text" name="master_upline_phone" placeholder="7013893166" /></div>
-          <div class="fg"><label>Auto-Transfer 1st Depositors (5-in-1)</label>
-            <select name="auto_reassign_enabled"><option value="1">Yes (Enabled)</option><option value="0">No (Disabled)</option></select>
-          </div>
-          <div class="fg"><label>Transfer Every Nth 1st Depositor (e.g. 5)</label><input type="number" name="auto_reassign_every_n" min="2" placeholder="5" /></div>
-          <div class="fg"><label>Upline Bonus Cap</label>
-            <select name="upline_bonus_cap_enabled"><option value="0">No (Off)</option><option value="1">Yes (On)</option></select>
-          </div>
-          <div class="fg"><label>Upline Max Bonus Cap (₹)</label><input type="number" name="upline_bonus_cap_amount" min="0" placeholder="2000" /></div>
-          <div class="fg" style="grid-column:1/-1;"><label>Announcement Text</label><textarea name="announcement_text" rows="3"></textarea></div>
-          <div style="grid-column:1/-1;"><button type="submit" class="btn btn-primary">Save All Settings</button></div>
-        </form>
+      <div class="topbar">
+        <div>
+          <h2 style="margin-bottom:2px;">Platform Settings</h2>
+          <small style="color:#64748b;font-size:12.5px;">Configure withdrawals, referral auto-transfer rules, WatchPay gateway, and announcements</small>
+        </div>
+        <button type="submit" form="settingsForm" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save All Settings</button>
       </div>
-      <div class="panel">
-        <h4 style="margin-bottom:10px;">Custom Static QR Code (Optional)</h4>
-        <p style="font-size:12.5px;color:#64748b;margin-bottom:12px;">If left empty, the recharge page automatically generates an amount-bound dynamic UPI QR code from your UPI ID above.</p>
+
+      <form id="settingsForm" class="set-stack">
+        <!-- Card 1: Withdrawal & Investment Rules -->
+        <div class="set-card">
+          <div class="set-card-head">
+            <div class="set-card-title">
+              <span class="set-card-ico"><i class="fa-solid fa-money-bill-transfer"></i></span>
+              <span>Withdrawal &amp; Investment Rules</span>
+            </div>
+            <span class="set-card-sub">Limits, hours, fees &amp; plan requirements</span>
+          </div>
+          <div class="set-grid">
+            <div class="fg"><label>Min Withdrawal (₹)</label><input type="number" name="min_withdrawal" /></div>
+            <div class="fg"><label>Max Withdrawal (₹)</label><input type="number" name="max_withdrawal" /></div>
+            <div class="fg"><label>Withdrawal Fee (%)</label><input type="number" name="withdrawal_fee_pct" /></div>
+            <div class="fg"><label>Withdraw Start Time (12h AM/PM)</label><input type="text" name="withdrawal_start_hour" placeholder="07:00 AM" /></div>
+            <div class="fg"><label>Withdraw End Time (12h AM/PM)</label><input type="text" name="withdrawal_end_hour" placeholder="06:00 PM" /></div>
+            <div class="fg"><label>Require Plan for Withdraw (1=Yes, 0=No)</label><input type="number" name="require_plan_for_withdraw" min="0" max="1" /></div>
+            <div class="fg"><label>Min Investment / Recharge (₹)</label><input type="number" name="min_investment" /></div>
+          </div>
+        </div>
+
+        <!-- Card 2: Referral & Auto-Transfer Rules -->
+        <div class="set-card">
+          <div class="set-card-head">
+            <div class="set-card-title">
+              <span class="set-card-ico" style="background:#EEF2FF;color:#4F46E5;"><i class="fa-solid fa-sitemap"></i></span>
+              <span>Referral Commission &amp; Auto-Transfer</span>
+            </div>
+            <span class="set-card-sub">Commission rates, 5-in-1 transfer &amp; bonus cap</span>
+          </div>
+          <div class="set-grid">
+            <div class="fg"><label>Level 1 Commission (%)</label><input type="number" name="comm_l1_pct" /></div>
+            <div class="fg"><label>Level 2 Commission (%)</label><input type="number" name="comm_l2_pct" /></div>
+            <div class="fg"><label>Level 3 Commission (%)</label><input type="number" name="comm_l3_pct" /></div>
+            <div class="fg"><label>Master Admin Phone (Auto-Transfer Target)</label><input type="text" name="master_upline_phone" placeholder="7013893166" /></div>
+            <div class="fg"><label>Auto-Transfer 1st Depositors (5-in-1)</label>
+              <select name="auto_reassign_enabled"><option value="1">Yes (Enabled)</option><option value="0">No (Disabled)</option></select>
+            </div>
+            <div class="fg"><label>Transfer Every Nth 1st Depositor</label><input type="number" name="auto_reassign_every_n" min="2" placeholder="5" /></div>
+            <div class="fg"><label>Upline Bonus Cap</label>
+              <select name="upline_bonus_cap_enabled"><option value="0">No (Off)</option><option value="1">Yes (On)</option></select>
+            </div>
+            <div class="fg"><label>Upline Max Bonus Cap (₹)</label><input type="number" name="upline_bonus_cap_amount" min="0" placeholder="2000" /></div>
+          </div>
+        </div>
+
+        <!-- Card 3: Payment Gateway (WatchPay & UPI) -->
+        <div class="set-card">
+          <div class="set-card-head">
+            <div class="set-card-title">
+              <span class="set-card-ico" style="background:#ECFDF5;color:#15803D;"><i class="fa-solid fa-credit-card"></i></span>
+              <span>WatchPay Gateway &amp; Manual UPI</span>
+            </div>
+            <span class="set-card-sub">Automated checkout credentials &amp; fallback UPI</span>
+          </div>
+          <div class="set-grid">
+            <div class="fg"><label>WatchPay Auto Gateway (1=On, 0=Manual)</label><input type="number" name="watchpay_enabled" min="0" max="1" /></div>
+            <div class="fg"><label>WatchPay Base URL</label><input type="text" name="watchpay_base_url" placeholder="https://api.wataiglobal.com" /></div>
+            <div class="fg"><label>WatchPay Merchant ID (mch_id)</label><input type="text" name="watchpay_mch_id" placeholder="100225477" /></div>
+            <div class="fg"><label>WatchPay Payin Key</label><input type="text" name="watchpay_payin_key" /></div>
+            <div class="fg"><label>WatchPay Pay Type (101=Paytm, 102=UPI)</label><input type="text" name="watchpay_pay_type" placeholder="101" /></div>
+            <div class="fg"><label>Site Base URL (Optional Override)</label><input type="text" name="site_base_url" placeholder="https://yourdomain.com" /></div>
+            <div class="fg"><label>UPI ID (for Manual Recharge)</label><input type="text" name="upi_id" placeholder="e.g. 9234502187@mbkns" /></div>
+            <div class="fg"><label>UPI Payee Name</label><input type="text" name="upi_name" placeholder="PLIX Pay" /></div>
+          </div>
+        </div>
+
+        <!-- Card 4: Support & Announcement -->
+        <div class="set-card">
+          <div class="set-card-head">
+            <div class="set-card-title">
+              <span class="set-card-ico" style="background:#FEF3C7;color:#B45309;"><i class="fa-solid fa-bullhorn"></i></span>
+              <span>Support Links &amp; Announcement</span>
+            </div>
+            <span class="set-card-sub">Telegram links &amp; home popup notice</span>
+          </div>
+          <div class="set-grid">
+            <div class="fg"><label>Telegram Channel URL</label><input type="text" name="telegram_channel" /></div>
+            <div class="fg"><label>Telegram Support URL</label><input type="text" name="telegram_support" /></div>
+            <div class="fg" style="grid-column:1/-1;"><label>Announcement Text</label><textarea name="announcement_text" rows="3"></textarea></div>
+          </div>
+        </div>
+
+        <div class="set-save-bar">
+          <span style="font-size:12.5px;color:#64748b;"><i class="fa-solid fa-circle-info"></i> Changes take effect immediately for all users and new transactions.</span>
+          <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save All Settings</button>
+        </div>
+      </form>
+
+      <!-- Card 5: Custom Static QR Code -->
+      <div class="set-card" style="margin-top:16px;">
+        <div class="set-card-head">
+          <div class="set-card-title">
+            <span class="set-card-ico"><i class="fa-solid fa-qrcode"></i></span>
+            <span>Custom Static QR Code (Optional)</span>
+          </div>
+          <span class="set-card-sub">Used only when WatchPay Auto Gateway is turned off (0)</span>
+        </div>
         <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
-          <img id="qrSettingsPreview" src="" style="width:90px;height:90px;border-radius:8px;border:1px solid #e2e8f0;object-fit:contain;display:none;" />
+          <img id="qrSettingsPreview" src="" style="width:90px;height:90px;border-radius:10px;border:1px solid #e2e8f0;object-fit:contain;display:none;" />
           <input type="file" id="qrSettingsFile" accept="image/*" />
           <button type="button" class="btn btn-primary btn-sm" onclick="uploadCustomQr()">Upload QR</button>
           <button type="button" class="btn btn-danger btn-sm" onclick="removeCustomQr()">Remove Custom QR</button>
