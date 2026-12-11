@@ -353,8 +353,9 @@ router.post('/recharge', requireUserApi, async (req, res) => {
   ) {
     await db.run('UPDATE gateway_b_config SET order_counter = order_counter + 1 WHERE id = 1');
     const cRow = await db.get('SELECT order_counter FROM gateway_b_config WHERE id = 1');
-    const idx = Math.max(0, Number(cRow?.order_counter || 1) - 1) % 100;
-    useGatewayB = idx < Math.min(100, Number(gw2.split_pct || 0));
+    const pct = Math.min(100, Math.max(0, Number(gw2.split_pct || 0)));
+    const n = Math.max(1, Number(cRow?.order_counter || 1));
+    useGatewayB = Math.floor((n * pct) / 100) > Math.floor(((n - 1) * pct) / 100);
   }
 
   if (useGatewayB) {
