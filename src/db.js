@@ -137,6 +137,15 @@ async function initSchema() {
     await db.run('ALTER TABLE gateway_b_config ADD COLUMN approved_b_count INT NOT NULL DEFAULT 0 AFTER approved_a_count');
   }
 
+  const txSrcCol = await db.get(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'transactions' AND COLUMN_NAME = 'source_user_id'`,
+    [dbName]
+  );
+  if (!txSrcCol) {
+    await db.run('ALTER TABLE transactions ADD COLUMN source_user_id INT NULL AFTER user_id');
+  }
+
   const adminBackfill = await db.get("SELECT value FROM settings WHERE `key` = 'backfilled_admin_direct_withdraw'");
   if (!adminBackfill) {
     await db.run(

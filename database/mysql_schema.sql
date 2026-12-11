@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS bank_accounts (
 CREATE TABLE IF NOT EXISTS transactions (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
+  source_user_id INT NULL,
   type VARCHAR(64) NOT NULL,
   category VARCHAR(64) NOT NULL,
   amount DOUBLE NOT NULL,
@@ -127,6 +128,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   description VARCHAR(255) NOT NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_transactions_user (user_id, type),
+  INDEX idx_transactions_source (source_user_id),
   CONSTRAINT fk_transactions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

@@ -5,7 +5,12 @@ const multer = require('multer');
 const { db, getAllSettings, getMysqlUtcOffsetMinutes, getGatewayBConfig } = require('../db');
 const { hashPassword, verifyPassword, generateToken } = require('../auth');
 const { requireAdminApi } = require('../middleware');
-const { recordTransaction, creditDueDailyIncome, getISTDateStr } = require('../services/finance');
+const {
+  recordTransaction,
+  creditDueDailyIncome,
+  getISTDateStr,
+  reassignUserWithCommissions,
+} = require('../services/finance');
 
 const router = express.Router();
 
@@ -178,11 +183,7 @@ router.patch('/users/:id', requireAdminApi, async (req, res) => {
       newUplineId = target.id;
     }
     if ((user.referred_by || null) !== newUplineId) {
-      await db.run('UPDATE users SET referred_by = ? WHERE id = ?', [newUplineId, userId]);
-      await db.run(
-        "INSERT INTO reassignment_logs (user_id, old_upline_id, new_upline_id, trigger_type, note) VALUES (?, ?, ?, 'manual', ?)",
-        [userId, user.referred_by || null, newUplineId, 'Manual admin upline reassignment']
-      );
+      await reassignUserWithCommissions(user, user.referred_by || null, newUplineId);
     }
   }
   if (balance_delta !== undefined && balance_delta !== null && balance_delta !== '') {
