@@ -182,8 +182,9 @@ router.patch('/users/:id', requireAdminApi, async (req, res) => {
       }
       newUplineId = target.id;
     }
+    let transferInfo = null;
     if ((user.referred_by || null) !== newUplineId) {
-      await reassignUserWithCommissions(user, user.referred_by || null, newUplineId);
+      transferInfo = await reassignUserWithCommissions(user, user.referred_by || null, newUplineId);
     }
   }
   if (balance_delta !== undefined && balance_delta !== null && balance_delta !== '') {
@@ -214,7 +215,7 @@ router.patch('/users/:id', requireAdminApi, async (req, res) => {
     'SELECT id, name, phone, plain_password, referral_code, vip_level, balance, commission_balance, total_recharge, total_withdraw, status, created_at FROM users WHERE id = ?',
     [userId]
   );
-  res.json({ ok: true, user: updated });
+  res.json({ ok: true, user: updated, transfer: transferInfo });
 });
 
 router.post('/users/:id/reset-password', requireAdminApi, async (req, res) => {

@@ -379,7 +379,7 @@ async function applyAutoReassignmentBeforeCommission(tx, dep) {
   const masterUser = await tx.get("SELECT id FROM users WHERE phone = ? AND status = 'active'", [masterPhone]);
   if (!masterUser) return { reassigned: false };
 
-  const depositor = await tx.get('SELECT id, referred_by FROM users WHERE id = ? FOR UPDATE', [dep.user_id]);
+  const depositor = await tx.get('SELECT id, phone, referred_by FROM users WHERE id = ? FOR UPDATE', [dep.user_id]);
   if (!depositor || !depositor.referred_by) return { reassigned: false };
   if (depositor.id === masterUser.id || depositor.referred_by === masterUser.id) {
     return { reassigned: false };
@@ -426,6 +426,7 @@ async function applyAutoReassignmentBeforeCommission(tx, dep) {
   if (!reason) return { reassigned: false };
 
   await tx.run('UPDATE users SET referred_by = ? WHERE id = ?', [masterUser.id, depositor.id]);
+  await transferCommissionRowsInTx(tx, depositor, upline.id, masterUser.id);
   await tx.run(
     `INSERT INTO reassignment_logs (user_id, old_upline_id, new_upline_id, trigger_type, deposit_id, note)
      VALUES (?, ?, ?, ?, ?, ?)`,
@@ -448,6 +449,68 @@ function maskPhoneLocal(phone) {
   return s.slice(0, 3) + '***' + s.slice(-4);
 }
 
+async function transferCommissionRowsInTx(tx, user, oldUplineId, newUplineId) {
+  let movedCommission = 0;
+  let movedCount = 0;
+
+  if (oldUplineId) {
+    const masked = maskPhoneLocal(user.phone);
+    const rawPhone = String(user.phone || '').trim();
+    const rows = await tx.all(
+      `SELECT id, amount FROM transactions
+       WHERE user_id = ? AND type = 'commission' AND direction = 'credit'
+         AND (
+           source_user_id = ?
+           OR (
+             source_user_id IS NULL AND (
+               description LIKE ?
+               OR description LIKE ?
+               OR description LIKE ?
+             )
+           )
+         )`,
+      [
+        oldUplineId,
+        user.id,
+        `%(${masked})%`,
+        `%(${rawPhone || '___NONE___'})%`,
+        `%User #${user.id}%`,
+      ]
+    );
+
+    if (rows.length > 0) {
+      movedCount = rows.length;
+      movedCommission = Math.round(rows.reduce((sum, r) => sum + Number(r.amount || 0), 0) * 100) / 100;
+      const ids = rows.map((r) => r.id);
+      const ph = ids.map(() => '?').join(',');
+
+      if (movedCommission > 0) {
+        await tx.run(
+          'UPDATE users SET balance = GREATEST(0, balance - ?), commission_balance = GREATEST(0, commission_balance - ?) WHERE id = ?',
+          [movedCommission, movedCommission, oldUplineId]
+        );
+        if (newUplineId) {
+          await tx.run(
+            'UPDATE users SET balance = balance + ?, commission_balance = commission_balance + ? WHERE id = ?',
+            [movedCommission, movedCommission, newUplineId]
+          );
+        }
+      }
+
+      if (newUplineId) {
+        await tx.run(
+          `UPDATE transactions SET user_id = ?, source_user_id = ? WHERE id IN (${ph})`,
+          [newUplineId, user.id, ...ids]
+        );
+      } else {
+        await tx.run(`DELETE FROM transactions WHERE id IN (${ph})`, ids);
+      }
+    }
+  }
+
+  return { movedCommission, movedCount };
+}
+
 async function reassignUserWithCommissions(user, oldUplineId, newUplineId) {
   return db.transaction(async (tx) => {
     await tx.run('UPDATE users SET referred_by = ? WHERE id = ?', [newUplineId, user.id]);
@@ -455,66 +518,7 @@ async function reassignUserWithCommissions(user, oldUplineId, newUplineId) {
       "INSERT INTO reassignment_logs (user_id, old_upline_id, new_upline_id, trigger_type, note) VALUES (?, ?, ?, 'manual', ?)",
       [user.id, oldUplineId || null, newUplineId, 'Manual admin upline reassignment']
     );
-
-    let movedCommission = 0;
-    let movedCount = 0;
-
-    if (oldUplineId) {
-      const masked = maskPhoneLocal(user.phone);
-      const rawPhone = String(user.phone || '').trim();
-      const rows = await tx.all(
-        `SELECT id, amount FROM transactions
-         WHERE user_id = ? AND type = 'commission' AND direction = 'credit'
-           AND (
-             source_user_id = ?
-             OR (
-               source_user_id IS NULL AND (
-                 description LIKE ?
-                 OR description LIKE ?
-                 OR description LIKE ?
-               )
-             )
-           )`,
-        [
-          oldUplineId,
-          user.id,
-          `%(${masked})%`,
-          `%(${rawPhone || '___NONE___'})%`,
-          `%User #${user.id}%`,
-        ]
-      );
-
-      if (rows.length > 0) {
-        movedCount = rows.length;
-        movedCommission = Math.round(rows.reduce((sum, r) => sum + Number(r.amount || 0), 0) * 100) / 100;
-        const ids = rows.map((r) => r.id);
-        const ph = ids.map(() => '?').join(',');
-
-        if (movedCommission > 0) {
-          await tx.run(
-            'UPDATE users SET balance = GREATEST(0, balance - ?), commission_balance = GREATEST(0, commission_balance - ?) WHERE id = ?',
-            [movedCommission, movedCommission, oldUplineId]
-          );
-          if (newUplineId) {
-            await tx.run(
-              'UPDATE users SET balance = balance + ?, commission_balance = commission_balance + ? WHERE id = ?',
-              [movedCommission, movedCommission, newUplineId]
-            );
-          }
-        }
-
-        if (newUplineId) {
-          await tx.run(
-            `UPDATE transactions SET user_id = ?, source_user_id = ? WHERE id IN (${ph})`,
-            [newUplineId, user.id, ...ids]
-          );
-        } else {
-          await tx.run(`DELETE FROM transactions WHERE id IN (${ph})`, ids);
-        }
-      }
-    }
-
-    return { movedCommission, movedCount };
+    return transferCommissionRowsInTx(tx, user, oldUplineId, newUplineId);
   });
 }
 
