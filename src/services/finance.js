@@ -204,7 +204,6 @@ async function reconcilePendingDeposits() {
        WHERE status = 'pending' AND created_at <= DATE_SUB(NOW(), INTERVAL 60 MINUTE)
        ORDER BY id ASC LIMIT 50`
     );
-    if (!stale.length) return { approved: 0, failed: 0 };
 
     let approved = 0;
     let failed = 0;
