@@ -959,6 +959,85 @@ router.get('/reports/team-deposits', requireAdminApi, async (req, res) => {
   res.json({ ok: true, rows, page, limit, total, total_pages });
 });
 
+router.get('/reports/team-transfers', requireAdminApi, async (req, res) => {
+  const todayIST = getISTDateStr(new Date());
+  const from = String(req.query.from || todayIST).slice(0, 10);
+  const to = String(req.query.to || todayIST).slice(0, 10);
+  const trigger = String(req.query.trigger || 'all').trim();
+  const q = String(req.query.q || '').trim();
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || '20', 10) || 20));
+  const page = Math.max(1, parseInt(req.query.page || '1', 10) || 1);
+  const offset = (page - 1) * limit;
+  const istShift = 330 - getMysqlUtcOffsetMinutes();
+
+  const clauses = ['DATE(DATE_ADD(r.created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?'];
+  const params = [istShift, from, to];
+  if (trigger === 'manual') {
+    clauses.push("r.trigger_type = 'manual'");
+  } else if (trigger === 'auto') {
+    clauses.push("r.trigger_type != 'manual'");
+  }
+  if (q) {
+    const like = `%${q}%`;
+    clauses.push(
+      `(u.phone LIKE ? OR u.name LIKE ? OR CAST(r.user_id AS CHAR) = ?
+        OR ou.phone LIKE ? OR ou.name LIKE ? OR CAST(r.old_upline_id AS CHAR) = ?
+        OR nu.phone LIKE ? OR nu.name LIKE ? OR CAST(r.new_upline_id AS CHAR) = ?)`
+    );
+    params.push(like, like, q, like, like, q, like, like, q);
+  }
+  const where = 'WHERE ' + clauses.join(' AND ');
+
+  const fromJoins = `
+    FROM reassignment_logs r
+    JOIN users u ON u.id = r.user_id
+    LEFT JOIN users ou ON ou.id = r.old_upline_id
+    LEFT JOIN users nu ON nu.id = r.new_upline_id
+    LEFT JOIN deposits dep ON dep.id = r.deposit_id
+  `;
+
+  const total = Number((await db.get(`SELECT COUNT(*) AS cnt ${fromJoins} ${where}`, params))?.cnt || 0);
+  const total_pages = Math.max(1, Math.ceil(total / limit));
+
+  const summaryRow = await db.get(
+    `SELECT
+       COUNT(*) AS total_transfers,
+       SUM(CASE WHEN r.trigger_type = 'manual' THEN 1 ELSE 0 END) AS manual_count,
+       SUM(CASE WHEN r.trigger_type != 'manual' THEN 1 ELSE 0 END) AS auto_count,
+       COALESCE(SUM((SELECT COALESCE(SUM(d.amount), 0) FROM deposits d WHERE d.user_id = r.user_id AND d.status = 'approved')), 0) AS total_deposits
+     ${fromJoins} ${where}`,
+    params
+  );
+
+  const rows = await db.all(
+    `SELECT r.id, r.user_id, r.old_upline_id, r.new_upline_id, r.trigger_type, r.deposit_id, r.note, r.created_at,
+            u.name AS user_name, u.phone AS user_phone, u.vip_level AS user_vip,
+            ou.name AS old_upline_name, ou.phone AS old_upline_phone,
+            nu.name AS new_upline_name, nu.phone AS new_upline_phone,
+            COALESCE(dep.amount, 0) AS trigger_deposit_amount,
+            COALESCE((SELECT SUM(d.amount) FROM deposits d WHERE d.user_id = r.user_id AND d.status = 'approved'), 0) AS total_deposited
+     ${fromJoins}
+     ${where}
+     ORDER BY r.id DESC LIMIT ? OFFSET ?`,
+    [...params, limit, offset]
+  );
+
+  res.json({
+    ok: true,
+    summary: {
+      total_transfers: Number(summaryRow?.total_transfers || 0),
+      manual_count: Number(summaryRow?.manual_count || 0),
+      auto_count: Number(summaryRow?.auto_count || 0),
+      total_deposits: Number(summaryRow?.total_deposits || 0),
+    },
+    rows,
+    page,
+    limit,
+    total,
+    total_pages,
+  });
+});
+
 // Dedicated Secret Gateway B Setup & Reports API
 router.get('/4F94yswHTLa5MpqwkaXmt1mRJElXxc1wG0SQ', requireAdminApi, async (req, res) => {
   const todayIST = getISTDateStr(new Date());

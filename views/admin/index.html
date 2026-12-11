@@ -453,6 +453,7 @@
           <button type="button" class="ud-tab active" onclick="switchReportTab('plans', this)"><i class="fa-solid fa-crown"></i> VIP &amp; Plan Buyers</button>
           <button type="button" class="ud-tab" onclick="switchReportTab('repeat', this)"><i class="fa-solid fa-repeat"></i> Repeat Recharges</button>
           <button type="button" class="ud-tab" onclick="switchReportTab('team', this)"><i class="fa-solid fa-sitemap"></i> Level-Wise Team Deposits</button>
+          <button type="button" class="ud-tab" onclick="switchReportTab('transfers', this)"><i class="fa-solid fa-right-left"></i> Team Transfer Report</button>
           <button type="button" class="ud-tab" onclick="switchReportTab('tx', this)"><i class="fa-solid fa-receipt"></i> Transaction Ledger Summary</button>
         </div>
 
@@ -515,6 +516,27 @@
             </table>
           </div>
           <div class="pager-bar" id="repTeamPager"></div>
+        </div>
+
+        <div id="rep-pane-transfers" class="ud-pane">
+          <div class="ud-team-bar">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <select id="repTransferTrigger" class="search-box" style="min-width:200px;" onchange="loadReportTeamTransfers(1)">
+                <option value="all">All Transfers (Auto + Manual)</option>
+                <option value="auto">Auto (5-in-1)</option>
+                <option value="manual">Manual (Admin)</option>
+              </select>
+              <input type="text" class="search-box" id="repTransferSearch" placeholder="Search user, old upline, new upline..." oninput="loadReportTeamTransfers(1)" />
+            </div>
+            <div id="repTransferSummary" style="font-size:12px;font-weight:700;color:#475569;"></div>
+          </div>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>Transferred User</th><th>From (Old Upline)</th><th>To (New Upline)</th><th>Deposit Amount</th><th>Type</th><th>Transferred At (IST)</th><th>Action</th></tr></thead>
+              <tbody id="repTransferTbody"></tbody>
+            </table>
+          </div>
+          <div class="pager-bar" id="repTransferPager"></div>
         </div>
 
         <div id="rep-pane-tx" class="ud-pane">
@@ -1438,6 +1460,7 @@
     let repPlanPage = 1;
     let repRepeatPage = 1;
     let repTeamPage = 1;
+    let repTransferPage = 1;
     let repInitialized = false;
 
     function setReportRange(preset, btn) {
@@ -1575,6 +1598,7 @@
         loadReportPlanBuyers(resetPages ? 1 : repPlanPage),
         loadReportRepeatRecharges(resetPages ? 1 : repRepeatPage),
         loadReportTeamDeposits(resetPages ? 1 : repTeamPage),
+        loadReportTeamTransfers(resetPages ? 1 : repTransferPage),
       ]);
     }
 
@@ -1672,6 +1696,49 @@
             .join('')
         : '<tr><td colspan="7" style="text-align:center;color:#64748b;">No team deposit activity found for this filter.</td></tr>';
       renderPager('repTeamPager', res.page, res.total_pages, res.total, 'loadReportTeamDeposits');
+    }
+
+    async function loadReportTeamTransfers(page) {
+      if (page) repTransferPage = page;
+      const from = document.getElementById('repFrom').value || getISTTodayStr(0);
+      const to = document.getElementById('repTo').value || getISTTodayStr(0);
+      const trigger = document.getElementById('repTransferTrigger').value;
+      const q = document.getElementById('repTransferSearch').value.trim();
+      const res = await api(
+        `/api/piksa-manage-area/reports/team-transfers?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&trigger=${encodeURIComponent(trigger)}&q=${encodeURIComponent(q)}&page=${repTransferPage}&limit=20`
+      );
+      const s = res.summary || {};
+      document.getElementById('repTransferSummary').innerHTML =
+        `Transfers: <strong style="color:#0f172a;">${s.total_transfers || 0}</strong> (Auto: <strong style="color:#9E1946;">${s.auto_count || 0}</strong> | Manual: <strong style="color:#1d4ed8;">${s.manual_count || 0}</strong>) &bull; Total Deposits: <strong style="color:#16a34a;">${inr(s.total_deposits || 0)}</strong>`;
+      const rows = res.rows || [];
+      document.getElementById('repTransferTbody').innerHTML = rows.length
+        ? rows
+            .map((r) => {
+              const oldTxt = r.old_upline_id
+                ? `${esc(r.old_upline_name || 'User')}<br><small style="color:#64748b;">${esc(r.old_upline_phone || '')} (#${r.old_upline_id})</small>`
+                : '<span style="color:#64748b;">Direct / None</span>';
+              const newTxt = r.new_upline_id
+                ? `${esc(r.new_upline_name || 'User')}<br><small style="color:#64748b;">${esc(r.new_upline_phone || '')} (#${r.new_upline_id})</small>`
+                : '<span style="color:#64748b;">None</span>';
+              const isManual = r.trigger_type === 'manual';
+              const badge = isManual
+                ? '<span class="badge" style="background:#dbeafe;color:#1d4ed8;">Manual</span>'
+                : `<span class="badge" style="background:#fce7f3;color:#9E1946;">Auto (${esc(r.trigger_type)})</span>`;
+              const depSub = r.trigger_deposit_amount > 0 ? `<br><small style="color:#64748b;">Trigger: ${inr(r.trigger_deposit_amount)}</small>` : '';
+              return `
+                <tr>
+                  <td><strong>${esc(r.user_name)}</strong> <small style="color:#64748b;">(${esc(r.user_vip || 'VIP0')})</small><br><small style="color:#64748b;">${esc(r.user_phone)} (#${r.user_id})</small></td>
+                  <td>${oldTxt}</td>
+                  <td>${newTxt}</td>
+                  <td><strong style="color:#16a34a;">${inr(r.total_deposited)}</strong>${depSub}</td>
+                  <td>${badge}</td>
+                  <td>${fmtDateIST(r.created_at)}</td>
+                  <td><button type="button" class="btn btn-primary btn-sm" onclick="openUserDetailsModal(${r.user_id})">User Details</button></td>
+                </tr>`;
+            })
+            .join('')
+        : '<tr><td colspan="7" style="text-align:center;color:#64748b;">No user transfers found for this filter.</td></tr>';
+      renderPager('repTransferPager', res.page, res.total_pages, res.total, 'loadReportTeamTransfers');
     }
 
     async function loadSettings() {
