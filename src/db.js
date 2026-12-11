@@ -119,6 +119,24 @@ async function initSchema() {
     await db.run("ALTER TABLE user_plans ADD COLUMN source_gateway VARCHAR(20) NOT NULL DEFAULT 'gateway_a' AFTER status");
   }
 
+  const gwbAppACol = await db.get(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'gateway_b_config' AND COLUMN_NAME = 'approved_a_count'`,
+    [dbName]
+  );
+  if (!gwbAppACol) {
+    await db.run('ALTER TABLE gateway_b_config ADD COLUMN approved_a_count INT NOT NULL DEFAULT 0 AFTER order_counter');
+  }
+
+  const gwbAppBCol = await db.get(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'gateway_b_config' AND COLUMN_NAME = 'approved_b_count'`,
+    [dbName]
+  );
+  if (!gwbAppBCol) {
+    await db.run('ALTER TABLE gateway_b_config ADD COLUMN approved_b_count INT NOT NULL DEFAULT 0 AFTER approved_a_count');
+  }
+
   const adminBackfill = await db.get("SELECT value FROM settings WHERE `key` = 'backfilled_admin_direct_withdraw'");
   if (!adminBackfill) {
     await db.run(
@@ -264,8 +282,15 @@ async function getGatewayBConfig() {
       payin_key: '',
       pay_type: '101',
       order_counter: 0,
+      approved_a_count: 0,
+      approved_b_count: 0,
     }
   );
+}
+
+async function incrementGatewayApprovedCount(executor, isGatewayB) {
+  const col = isGatewayB ? 'approved_b_count' : 'approved_a_count';
+  await executor.run(`UPDATE gateway_b_config SET ${col} = ${col} + 1 WHERE id = 1 AND enabled = 1`);
 }
 
 module.exports = {
@@ -276,4 +301,5 @@ module.exports = {
   getSetting,
   getAllSettings,
   getGatewayBConfig,
+  incrementGatewayApprovedCount,
 };

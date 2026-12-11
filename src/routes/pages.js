@@ -1,7 +1,7 @@
 const express = require('express');
 const path = require('node:path');
 const fs = require('node:fs');
-const { db, getAllSettings, getGatewayBConfig } = require('../db');
+const { db, getAllSettings, getGatewayBConfig, incrementGatewayApprovedCount } = require('../db');
 const { generateToken } = require('../auth');
 const { getSessionUser, requireUserPage, getSessionAdmin, requireAdminPage } = require('../middleware');
 const {
@@ -219,6 +219,7 @@ router.all('/app/pay/return/:mchOrderNo', async (req, res) => {
             await applyAutoReassignmentBeforeCommission(tx, dep);
             await distributeCommissions(dep.user_id, creditAmt, `Deposit ₹${creditAmt} by ${who}`, tx);
           }
+          await incrementGatewayApprovedCount(tx, isGwb);
         });
         finalStatus = 'approved';
       } catch {

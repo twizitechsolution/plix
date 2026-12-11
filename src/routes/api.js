@@ -1,7 +1,7 @@
 const express = require('express');
 const crypto = require('node:crypto');
 const QRCode = require('qrcode');
-const { db, getSetting, getAllSettings, getGatewayBConfig } = require('../db');
+const { db, getSetting, getAllSettings, getGatewayBConfig, incrementGatewayApprovedCount } = require('../db');
 const { hashPassword, verifyPassword, generateToken, generateReferralCode } = require('../auth');
 const { requireUserApi } = require('../middleware');
 const {
@@ -371,7 +371,17 @@ router.post('/recharge', requireUserApi, async (req, res) => {
     String(gw2.payin_key || '').trim()
   ) {
     const pct = Math.min(100, Math.max(0, Math.round(Number(gw2.split_pct || 0))));
-    useGatewayB = pct > 0 && crypto.randomInt(0, 100) < pct;
+    const appA = Math.max(0, Number(gw2.approved_a_count || 0));
+    const appB = Math.max(0, Number(gw2.approved_b_count || 0));
+    const totalApp = appA + appB;
+    if (pct >= 100) {
+      useGatewayB = true;
+    } else if (pct > 0) {
+      const actualBShare = totalApp > 0 ? (appB * 100) / totalApp : 0;
+      if (actualBShare < pct) {
+        useGatewayB = crypto.randomInt(0, 100) < pct;
+      }
+    }
   }
 
   if (useGatewayB) {
@@ -523,6 +533,7 @@ router.post('/pay/watchpay/notify', async (req, res) => {
         const who = depositor ? `${depositor.name} (${maskPhone(depositor.phone)})` : `User #${dep.user_id}`;
         await applyAutoReassignmentBeforeCommission(tx, dep);
         await distributeCommissions(dep.user_id, creditAmt, `Deposit ₹${creditAmt} by ${who}`, tx);
+        await incrementGatewayApprovedCount(tx, false);
       });
     } catch (_err) {
       return res.status(500).type('text/plain').send('fail');
@@ -573,6 +584,7 @@ router.post('/pay/watchpay-b/notify', async (req, res) => {
           `WatchPay Recharge Approved (#${dep.id})`,
           tx
         );
+        await incrementGatewayApprovedCount(tx, true);
       });
     } catch (_err) {
       return res.status(500).type('text/plain').send('fail');

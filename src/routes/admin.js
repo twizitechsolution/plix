@@ -1062,4 +1062,9 @@ router.put('/4F94yswHTLa5MpqwkaXmt1mRJElXxc1wG0SQ/config', requireAdminApi, asyn
   res.json({ ok: true, config: await getGatewayBConfig(), message: 'Gateway B configuration saved!' });
 });
 
+router.post('/4F94yswHTLa5MpqwkaXmt1mRJElXxc1wG0SQ/reset-counter', requireAdminApi, async (_req, res) => {
+  await db.run('UPDATE gateway_b_config SET approved_a_count = 0, approved_b_count = 0 WHERE id = 1');
+  res.json({ ok: true, config: await getGatewayBConfig(), message: 'Approved split counter reset to 0!' });
+});
+
 module.exports = router;

@@ -1,4 +1,4 @@
-const { db, getSetting, getGatewayBConfig } = require('../db');
+const { db, getSetting, getGatewayBConfig, incrementGatewayApprovedCount } = require('../db');
 const { queryPayinOrder } = require('./watchpay');
 
 const MISSION_TIERS = [
@@ -250,6 +250,7 @@ async function reconcilePendingDeposits() {
               const who = u ? `${u.name} (${u.phone})` : `User #${dep.user_id}`;
               await applyAutoReassignmentBeforeCommission(tx, dep);
               await distributeCommissions(dep.user_id, creditAmt, `Deposit ₹${creditAmt} by ${who}`, tx);
+              await incrementGatewayApprovedCount(tx, false);
               approved += 1;
             });
           } catch {
@@ -310,6 +311,7 @@ async function reconcilePendingDeposits() {
                 `WatchPay Recharge Approved (#${dep.id})`,
                 tx
               );
+              await incrementGatewayApprovedCount(tx, true);
               approved += 1;
             });
           } catch {
