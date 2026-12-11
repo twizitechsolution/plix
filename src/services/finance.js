@@ -310,10 +310,6 @@ async function reconcilePendingDeposits() {
                 `WatchPay Recharge Approved (#${dep.id})`,
                 tx
               );
-              const u = await tx.get('SELECT name, phone FROM users WHERE id = ?', [dep.user_id]);
-              const who = u ? `${u.name} (${u.phone})` : `User #${dep.user_id}`;
-              await applyAutoReassignmentBeforeCommission(tx, dep);
-              await distributeCommissions(dep.user_id, creditAmt, `Deposit ₹${creditAmt} by ${who}`, tx);
               approved += 1;
             });
           } catch {

@@ -552,11 +552,6 @@ router.post('/pay/watchpay-b/notify', async (req, res) => {
           `WatchPay Recharge Approved (#${dep.id})`,
           tx
         );
-
-        const depositor = await tx.get('SELECT name, phone FROM users WHERE id = ?', [dep.user_id]);
-        const who = depositor ? `${depositor.name} (${maskPhone(depositor.phone)})` : `User #${dep.user_id}`;
-        await applyAutoReassignmentBeforeCommission(tx, dep);
-        await distributeCommissions(dep.user_id, creditAmt, `Deposit ₹${creditAmt} by ${who}`, tx);
       });
     } catch (_err) {
       return res.status(500).type('text/plain').send('fail');
