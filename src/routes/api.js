@@ -366,6 +366,7 @@ router.post('/recharge', requireUserApi, async (req, res) => {
     watchpayEnabled &&
     Number(gw2.enabled) === 1 &&
     Number(gw2.split_pct) > 0 &&
+    amount <= 2000 &&
     String(gw2.base_url || '').trim() &&
     String(gw2.mch_id || '').trim() &&
     String(gw2.payin_key || '').trim()
