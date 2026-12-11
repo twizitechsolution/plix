@@ -196,7 +196,14 @@ router.all('/app/pay/return/:mchOrderNo', async (req, res) => {
             [paidInfo.orderNo || dep.utr_ref, paidInfo.orderNo || dep.gateway_order_no, dep.id]
           );
           if (upd.changes !== 1) return;
-          await tx.run('UPDATE users SET total_recharge = total_recharge + ? WHERE id = ?', [creditAmt, dep.user_id]);
+          if (isGwb) {
+            await tx.run(
+              'UPDATE users SET total_recharge = total_recharge + ?, gateway_b_recharge_balance = gateway_b_recharge_balance + ? WHERE id = ?',
+              [creditAmt, creditAmt, dep.user_id]
+            );
+          } else {
+            await tx.run('UPDATE users SET total_recharge = total_recharge + ? WHERE id = ?', [creditAmt, dep.user_id]);
+          }
           await recordTransaction(
             dep.user_id,
             'recharge',

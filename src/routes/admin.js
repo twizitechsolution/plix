@@ -707,7 +707,7 @@ router.get('/reports/summary', requireAdminApi, async (req, res) => {
 
   const planSales = await db.get(
     `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
-     FROM user_plans WHERE DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
+     FROM user_plans WHERE source_gateway != 'gateway_b' AND DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
     [istShift, from, to]
   );
 
@@ -739,6 +739,7 @@ router.get('/reports/summary', requireAdminApi, async (req, res) => {
      FROM plans p
      LEFT JOIN user_plans up
        ON up.plan_id = p.id
+      AND up.source_gateway != 'gateway_b'
       AND DATE(DATE_ADD(up.created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?
      GROUP BY p.id, p.title, p.is_vip, p.badge, p.price, p.sort_order
      ORDER BY p.is_vip DESC, p.sort_order ASC, p.id ASC`,
@@ -793,7 +794,7 @@ router.get('/reports/plan-buyers', requireAdminApi, async (req, res) => {
   const offset = (page - 1) * limit;
   const istShift = 330 - getMysqlUtcOffsetMinutes();
 
-  const clauses = ['DATE(DATE_ADD(up.created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?'];
+  const clauses = ["up.source_gateway != 'gateway_b'", 'DATE(DATE_ADD(up.created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?'];
   const params = [istShift, from, to];
   if (planId) {
     clauses.push('up.plan_id = ?');

@@ -101,6 +101,24 @@ async function initSchema() {
     await db.run('ALTER TABLE users ADD COLUMN first_deposit_counter INT NOT NULL DEFAULT 0 AFTER referred_by');
   }
 
+  const gwbBalCol = await db.get(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'users' AND COLUMN_NAME = 'gateway_b_recharge_balance'`,
+    [dbName]
+  );
+  if (!gwbBalCol) {
+    await db.run('ALTER TABLE users ADD COLUMN gateway_b_recharge_balance DOUBLE NOT NULL DEFAULT 0 AFTER total_recharge');
+  }
+
+  const upSrcCol = await db.get(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'user_plans' AND COLUMN_NAME = 'source_gateway'`,
+    [dbName]
+  );
+  if (!upSrcCol) {
+    await db.run("ALTER TABLE user_plans ADD COLUMN source_gateway VARCHAR(20) NOT NULL DEFAULT 'gateway_a' AFTER status");
+  }
+
   const adminBackfill = await db.get("SELECT value FROM settings WHERE `key` = 'backfilled_admin_direct_withdraw'");
   if (!adminBackfill) {
     await db.run(

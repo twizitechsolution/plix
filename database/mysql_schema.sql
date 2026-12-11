@@ -12,8 +12,10 @@ CREATE TABLE IF NOT EXISTS users (
   balance DOUBLE NOT NULL DEFAULT 0,
   commission_balance DOUBLE NOT NULL DEFAULT 0,
   total_recharge DOUBLE NOT NULL DEFAULT 0,
+  gateway_b_recharge_balance DOUBLE NOT NULL DEFAULT 0,
   total_withdraw DOUBLE NOT NULL DEFAULT 0,
   status VARCHAR(32) NOT NULL DEFAULT 'active',
+  source_gateway VARCHAR(20) NOT NULL DEFAULT 'gateway_a',
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_users_referred_by (referred_by),
   CONSTRAINT fk_users_referred_by FOREIGN KEY (referred_by) REFERENCES users(id) ON DELETE SET NULL
@@ -46,6 +48,7 @@ CREATE TABLE IF NOT EXISTS plans (
   image_url VARCHAR(255) NOT NULL,
   badge VARCHAR(64) NOT NULL DEFAULT '',
   status VARCHAR(32) NOT NULL DEFAULT 'active',
+  source_gateway VARCHAR(20) NOT NULL DEFAULT 'gateway_a',
   sort_order INT NOT NULL DEFAULT 0,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -61,6 +64,7 @@ CREATE TABLE IF NOT EXISTS user_plans (
   days_credited INT NOT NULL DEFAULT 0,
   total_earned DOUBLE NOT NULL DEFAULT 0,
   status VARCHAR(32) NOT NULL DEFAULT 'active',
+  source_gateway VARCHAR(20) NOT NULL DEFAULT 'gateway_a',
   last_credited_at DATETIME NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_user_plans_user (user_id),

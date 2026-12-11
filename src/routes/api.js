@@ -266,14 +266,33 @@ router.post('/plans/buy', requireUserApi, async (req, res) => {
 
   try {
     await db.transaction(async (tx) => {
-      await tx.run('UPDATE users SET total_recharge = total_recharge - ? WHERE id = ?', [plan.price, freshUser.id]);
-      if (plan.is_vip === 'yes' && freshUser.vip_level === 'VIP0') {
+      const txUser = await tx.get(
+        'SELECT id, total_recharge, gateway_b_recharge_balance, vip_level FROM users WHERE id = ? FOR UPDATE',
+        [freshUser.id]
+      );
+      if (!txUser || Number(txUser.total_recharge || 0) < plan.price) {
+        throw new Error('INSUFFICIENT_RECHARGE');
+      }
+      const gwbBal = Number(txUser.gateway_b_recharge_balance || 0);
+      const isPureGatewayB = gwbBal >= plan.price;
+      const sourceGateway = isPureGatewayB ? 'gateway_b' : 'gateway_a';
+      const newTotalRecharge = Number(txUser.total_recharge || 0) - plan.price;
+      const newGwbBal = isPureGatewayB
+        ? Math.max(0, gwbBal - plan.price)
+        : Math.min(gwbBal, Math.max(0, newTotalRecharge));
+
+      await tx.run('UPDATE users SET total_recharge = ?, gateway_b_recharge_balance = ? WHERE id = ?', [
+        newTotalRecharge,
+        newGwbBal,
+        freshUser.id,
+      ]);
+      if (plan.is_vip === 'yes' && txUser.vip_level === 'VIP0') {
         await tx.run("UPDATE users SET vip_level = 'VIP1' WHERE id = ?", [freshUser.id]);
       }
       await tx.run(
-        `INSERT INTO user_plans (user_id, plan_id, plan_title, amount, daily_income, cycle_days)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [freshUser.id, plan.id, plan.title, plan.price, plan.daily_income, plan.cycle_days]
+        `INSERT INTO user_plans (user_id, plan_id, plan_title, amount, daily_income, cycle_days, source_gateway)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [freshUser.id, plan.id, plan.title, plan.price, plan.daily_income, plan.cycle_days, sourceGateway]
       );
       await recordTransaction(
         freshUser.id,
@@ -540,7 +559,10 @@ router.post('/pay/watchpay-b/notify', async (req, res) => {
         );
         if (upd.changes !== 1) return;
 
-        await tx.run('UPDATE users SET total_recharge = total_recharge + ? WHERE id = ?', [creditAmt, dep.user_id]);
+        await tx.run(
+          'UPDATE users SET total_recharge = total_recharge + ?, gateway_b_recharge_balance = gateway_b_recharge_balance + ? WHERE id = ?',
+          [creditAmt, creditAmt, dep.user_id]
+        );
         await recordTransaction(
           dep.user_id,
           'recharge',
