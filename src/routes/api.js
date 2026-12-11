@@ -375,12 +375,13 @@ router.post('/recharge', requireUserApi, async (req, res) => {
   }
 
   if (useGatewayB) {
+    const randHexB = crypto.randomBytes(4).toString('hex').toUpperCase();
+    const tempOrderNoB = `GWB_TMP_${Date.now()}_${randHexB}`;
     const infoB = await db.run(
-      "INSERT INTO gateway_b_orders (user_id, amount, utr_ref, status) VALUES (?, ?, ?, 'pending')",
-      [req.user.id, amount, utrRef]
+      "INSERT INTO gateway_b_orders (user_id, amount, mch_order_no, utr_ref, status) VALUES (?, ?, ?, ?, 'pending')",
+      [req.user.id, amount, tempOrderNoB, utrRef]
     );
     const orderBId = Number(infoB.lastInsertRowid);
-    const randHexB = crypto.randomBytes(4).toString('hex').toUpperCase();
     const mchOrderNoB = `GWB${orderBId}_${randHexB}`;
     await db.run('UPDATE gateway_b_orders SET mch_order_no = ? WHERE id = ?', [mchOrderNoB, orderBId]);
 
