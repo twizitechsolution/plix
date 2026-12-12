@@ -261,7 +261,7 @@ router.get('/users/:id/details', requireAdminApi, async (req, res) => {
   ]);
   const transactions = await db.all(
     `SELECT id, type, category, amount, direction, description, created_at
-     FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 200`,
+     FROM transactions WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 200`,
     [userId]
   );
 

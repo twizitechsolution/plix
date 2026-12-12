@@ -1030,7 +1030,7 @@ router.get('/profit', requireUserApi, async (req, res) => {
     }));
   } else {
     rows = (
-      await db.all('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 100', [req.user.id])
+      await db.all('SELECT * FROM transactions WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 100', [req.user.id])
     ).map((t) => ({ ...t, status: 'approved' }));
   }
   res.json({ ok: true, tab, records: rows });
