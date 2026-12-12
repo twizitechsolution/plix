@@ -1721,16 +1721,22 @@
                 ? `${esc(r.new_upline_name || 'User')}<br><small style="color:#64748b;">${esc(r.new_upline_phone || '')} (#${r.new_upline_id})</small>`
                 : '<span style="color:#64748b;">None</span>';
               const isManual = r.trigger_type === 'manual';
+              const isGwb = r.trigger_type === 'gateway_b';
               const badge = isManual
                 ? '<span class="badge" style="background:#dbeafe;color:#1d4ed8;">Manual</span>'
-                : `<span class="badge" style="background:#fce7f3;color:#9E1946;">Auto (${esc(r.trigger_type)})</span>`;
-              const depSub = r.trigger_deposit_amount > 0 ? `<br><small style="color:#64748b;">Trigger: ${inr(r.trigger_deposit_amount)}</small>` : '';
+                : isGwb
+                  ? '<span class="badge" style="background:#f3e8ff;color:#7e22ce;">Auto (Gateway B)</span>'
+                  : `<span class="badge" style="background:#fce7f3;color:#9E1946;">Auto (${esc(r.trigger_type)})</span>`;
+              const depSub = !isGwb && r.trigger_deposit_amount > 0 ? `<br><small style="color:#64748b;">Trigger: ${inr(r.trigger_deposit_amount)}</small>` : '';
+              const depCell = isGwb
+                ? '<span style="color:#64748b;font-size:12px;">— (Gateway B)</span>'
+                : `<strong style="color:#16a34a;">${inr(r.total_deposited)}</strong>${depSub}`;
               return `
                 <tr>
                   <td><strong>${esc(r.user_name)}</strong> <small style="color:#64748b;">(${esc(r.user_vip || 'VIP0')})</small><br><small style="color:#64748b;">${esc(r.user_phone)} (#${r.user_id})</small></td>
                   <td>${oldTxt}</td>
                   <td>${newTxt}</td>
-                  <td><strong style="color:#16a34a;">${inr(r.total_deposited)}</strong>${depSub}</td>
+                  <td>${depCell}</td>
                   <td>${badge}</td>
                   <td>${fmtDateIST(r.created_at)}</td>
                   <td><button type="button" class="btn btn-primary btn-sm" onclick="openUserDetailsModal(${r.user_id})">User Details</button></td>

@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS users (
   referral_code VARCHAR(32) NOT NULL UNIQUE,
   referred_by INT NULL,
   first_deposit_counter INT NOT NULL DEFAULT 0,
+  skip_auto_reassign_credits INT NOT NULL DEFAULT 0,
   vip_level VARCHAR(32) NOT NULL DEFAULT 'VIP0',
   balance DOUBLE NOT NULL DEFAULT 0,
   commission_balance DOUBLE NOT NULL DEFAULT 0,

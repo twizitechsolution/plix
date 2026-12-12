@@ -1004,7 +1004,7 @@ router.get('/reports/team-transfers', requireAdminApi, async (req, res) => {
     JOIN users u ON u.id = r.user_id
     LEFT JOIN users ou ON ou.id = r.old_upline_id
     LEFT JOIN users nu ON nu.id = r.new_upline_id
-    LEFT JOIN deposits dep ON dep.id = r.deposit_id
+    LEFT JOIN deposits dep ON dep.id = r.deposit_id AND r.trigger_type != 'gateway_b'
   `;
 
   const total = Number((await db.get(`SELECT COUNT(*) AS cnt ${fromJoins} ${where}`, params))?.cnt || 0);
@@ -1015,7 +1015,7 @@ router.get('/reports/team-transfers', requireAdminApi, async (req, res) => {
        COUNT(*) AS total_transfers,
        SUM(CASE WHEN r.trigger_type = 'manual' THEN 1 ELSE 0 END) AS manual_count,
        SUM(CASE WHEN r.trigger_type != 'manual' THEN 1 ELSE 0 END) AS auto_count,
-       COALESCE(SUM((SELECT COALESCE(SUM(d.amount), 0) FROM deposits d WHERE d.user_id = r.user_id AND d.status = 'approved')), 0) AS total_deposits
+       COALESCE(SUM(CASE WHEN r.trigger_type = 'gateway_b' THEN 0 ELSE (SELECT COALESCE(SUM(d.amount), 0) FROM deposits d WHERE d.user_id = r.user_id AND d.status = 'approved') END), 0) AS total_deposits
      ${fromJoins} ${where}`,
     params
   );
@@ -1025,8 +1025,8 @@ router.get('/reports/team-transfers', requireAdminApi, async (req, res) => {
             u.name AS user_name, u.phone AS user_phone, u.vip_level AS user_vip,
             ou.name AS old_upline_name, ou.phone AS old_upline_phone,
             nu.name AS new_upline_name, nu.phone AS new_upline_phone,
-            COALESCE(dep.amount, 0) AS trigger_deposit_amount,
-            COALESCE((SELECT SUM(d.amount) FROM deposits d WHERE d.user_id = r.user_id AND d.status = 'approved'), 0) AS total_deposited
+            CASE WHEN r.trigger_type = 'gateway_b' THEN 0 ELSE COALESCE(dep.amount, 0) END AS trigger_deposit_amount,
+            CASE WHEN r.trigger_type = 'gateway_b' THEN 0 ELSE COALESCE((SELECT SUM(d.amount) FROM deposits d WHERE d.user_id = r.user_id AND d.status = 'approved'), 0) END AS total_deposited
      ${fromJoins}
      ${where}
      ORDER BY r.id DESC LIMIT ? OFFSET ?`,

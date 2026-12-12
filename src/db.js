@@ -146,6 +146,15 @@ async function initSchema() {
     await db.run('ALTER TABLE transactions ADD COLUMN source_user_id INT NULL AFTER user_id');
   }
 
+  const skipCol = await db.get(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'users' AND COLUMN_NAME = 'skip_auto_reassign_credits'`,
+    [dbName]
+  );
+  if (!skipCol) {
+    await db.run('ALTER TABLE users ADD COLUMN skip_auto_reassign_credits INT NOT NULL DEFAULT 0 AFTER first_deposit_counter');
+  }
+
   const adminBackfill = await db.get("SELECT value FROM settings WHERE `key` = 'backfilled_admin_direct_withdraw'");
   if (!adminBackfill) {
     await db.run(

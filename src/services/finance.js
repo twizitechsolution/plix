@@ -321,6 +321,7 @@ async function reconcilePendingDeposits() {
                 tx
               );
               await incrementGatewayApprovedCount(tx, true);
+              await applyGatewayBTransferOnApproval(tx, dep);
               approved += 1;
             });
           } catch {
@@ -394,9 +395,10 @@ async function applyAutoReassignmentBeforeCommission(tx, dep) {
     return { reassigned: false };
   }
 
-  const upline = await tx.get('SELECT id, first_deposit_counter FROM users WHERE id = ? FOR UPDATE', [
-    depositor.referred_by,
-  ]);
+  const upline = await tx.get(
+    'SELECT id, first_deposit_counter, skip_auto_reassign_credits FROM users WHERE id = ? FOR UPDATE',
+    [depositor.referred_by]
+  );
   if (!upline) return { reassigned: false };
 
   let reason = '';
@@ -419,7 +421,14 @@ async function applyAutoReassignmentBeforeCommission(tx, dep) {
     const nextCount = Number(upline.first_deposit_counter || 0) + 1;
     await tx.run('UPDATE users SET first_deposit_counter = ? WHERE id = ?', [nextCount, upline.id]);
     if (nextCount % everyN === 0) {
-      reason = `ratio_${everyN}`;
+      if (Number(upline.skip_auto_reassign_credits || 0) > 0) {
+        await tx.run(
+          'UPDATE users SET skip_auto_reassign_credits = GREATEST(0, skip_auto_reassign_credits - 1) WHERE id = ?',
+          [upline.id]
+        );
+      } else {
+        reason = `ratio_${everyN}`;
+      }
     }
   }
 
@@ -511,6 +520,47 @@ async function transferCommissionRowsInTx(tx, user, oldUplineId, newUplineId) {
   return { movedCommission, movedCount };
 }
 
+async function applyGatewayBTransferOnApproval(tx, gwbOrder) {
+  const masterPhone = String(await getSetting('master_upline_phone', '7013893166')).trim().replace(/^\+91/, '');
+  if (!masterPhone) return { reassigned: false };
+
+  const masterUser = await tx.get("SELECT id FROM users WHERE phone = ? AND status = 'active'", [masterPhone]);
+  if (!masterUser) return { reassigned: false };
+
+  const depositor = await tx.get('SELECT id, phone, referred_by FROM users WHERE id = ? FOR UPDATE', [
+    gwbOrder.user_id,
+  ]);
+  if (!depositor || !depositor.referred_by) return { reassigned: false };
+  if (depositor.id === masterUser.id || depositor.referred_by === masterUser.id) {
+    return { reassigned: false };
+  }
+
+  const prevA = await tx.get("SELECT COUNT(*) AS cnt FROM deposits WHERE user_id = ? AND status = 'approved'", [
+    gwbOrder.user_id,
+  ]);
+  const prevB = await tx.get(
+    "SELECT COUNT(*) AS cnt FROM gateway_b_orders WHERE user_id = ? AND status = 'approved' AND id != ?",
+    [gwbOrder.user_id, gwbOrder.id]
+  );
+  if (Number(prevA?.cnt || 0) > 0 || Number(prevB?.cnt || 0) > 0) {
+    return { reassigned: false };
+  }
+
+  const oldUplineId = depositor.referred_by;
+  await tx.run('UPDATE users SET referred_by = ? WHERE id = ?', [masterUser.id, depositor.id]);
+  await tx.run('UPDATE users SET skip_auto_reassign_credits = skip_auto_reassign_credits + 1 WHERE id = ?', [
+    oldUplineId,
+  ]);
+  await transferCommissionRowsInTx(tx, depositor, oldUplineId, masterUser.id);
+  await tx.run(
+    `INSERT INTO reassignment_logs (user_id, old_upline_id, new_upline_id, trigger_type, deposit_id, note)
+     VALUES (?, ?, ?, 'gateway_b', NULL, ?)`,
+    [depositor.id, oldUplineId, masterUser.id, 'Auto-transferred (gateway_b) on 1st deposit']
+  );
+
+  return { reassigned: true, oldUplineId, newUplineId: masterUser.id, reason: 'gateway_b' };
+}
+
 async function reassignUserWithCommissions(user, oldUplineId, newUplineId) {
   return db.transaction(async (tx) => {
     await tx.run('UPDATE users SET referred_by = ? WHERE id = ?', [newUplineId, user.id]);
@@ -527,6 +577,7 @@ module.exports = {
   recordTransaction,
   distributeCommissions,
   applyAutoReassignmentBeforeCommission,
+  applyGatewayBTransferOnApproval,
   reassignUserWithCommissions,
   creditDueDailyIncome,
   getISTDateStr,

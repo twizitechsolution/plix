@@ -10,6 +10,7 @@ const {
   recordTransaction,
   distributeCommissions,
   applyAutoReassignmentBeforeCommission,
+  applyGatewayBTransferOnApproval,
   getUserMergedRechargeRecords,
 } = require('../services/finance');
 const { queryPayinOrder } = require('../services/watchpay');
@@ -218,6 +219,8 @@ router.all('/app/pay/return/:mchOrderNo', async (req, res) => {
             const who = u ? `${u.name} (${maskPhone(u.phone)})` : `User #${dep.user_id}`;
             await applyAutoReassignmentBeforeCommission(tx, dep);
             await distributeCommissions(dep.user_id, creditAmt, `Deposit ₹${creditAmt} by ${who}`, tx);
+          } else {
+            await applyGatewayBTransferOnApproval(tx, dep);
           }
           await incrementGatewayApprovedCount(tx, isGwb);
         });
