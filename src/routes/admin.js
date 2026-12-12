@@ -248,7 +248,7 @@ router.get('/users/:id/details', requireAdminApi, async (req, res) => {
   const plans = await db.all('SELECT * FROM user_plans WHERE user_id = ? ORDER BY id DESC', [userId]);
   const deposits = await db.all(
     `SELECT id, amount, gateway, utr_ref, mch_order_no, gateway_order_no, status, admin_note, created_at, processed_at
-     FROM deposits WHERE user_id = ? ORDER BY id DESC`,
+     FROM deposits WHERE user_id = ? ORDER BY created_at DESC, id DESC`,
     [userId]
   );
   const withdrawals = await db.all(
@@ -475,7 +475,7 @@ router.get('/deposits', requireAdminApi, async (req, res) => {
      FROM deposits d
      JOIN users u ON u.id = d.user_id
      ${where}
-     ORDER BY d.id DESC LIMIT ? OFFSET ?`,
+     ORDER BY d.created_at DESC, d.id DESC LIMIT ? OFFSET ?`,
     [...params, limit, offset]
   );
   res.json({ ok: true, deposits: rows, page, limit, total, total_pages });
