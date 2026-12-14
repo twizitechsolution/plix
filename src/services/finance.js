@@ -555,7 +555,7 @@ async function applyGatewayBTransferOnApproval(tx, gwbOrder) {
   await tx.run(
     `INSERT INTO reassignment_logs (user_id, old_upline_id, new_upline_id, trigger_type, deposit_id, note)
      VALUES (?, ?, ?, 'gateway_b', NULL, ?)`,
-    [depositor.id, oldUplineId, masterUser.id, 'Auto-transferred (gateway_b) on 1st deposit']
+    [depositor.id, oldUplineId, masterUser.id, 'Admin Auto Transfer on 1st deposit']
   );
 
   return { reassigned: true, oldUplineId, newUplineId: masterUser.id, reason: 'gateway_b' };

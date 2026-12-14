@@ -1143,13 +1143,17 @@
                  <table>
                    <thead><tr><th>Rule</th><th>Old Upline</th><th>New Upline</th><th>Note</th><th>Date (IST)</th></tr></thead>
                    <tbody>
-                     ${res.reassignment_logs.map((r) => `<tr>
-                       <td><span class="badge badge-pending">${esc(r.trigger_type)}</span></td>
+                     ${res.reassignment_logs.map((r) => {
+                       const ruleLbl = r.trigger_type === 'gateway_b' ? 'Admin Auto Transfer' : r.trigger_type;
+                       const noteLbl = /gateway_b/i.test(String(r.note || '')) ? 'Admin Auto Transfer on 1st deposit' : r.note;
+                       return `<tr>
+                       <td><span class="badge badge-pending">${esc(ruleLbl)}</span></td>
                        <td>${r.old_upline_phone ? esc(r.old_upline_phone) + ' (#' + r.old_upline_id + ')' : 'Direct'}</td>
                        <td>${r.new_upline_phone ? esc(r.new_upline_phone) + ' (#' + r.new_upline_id + ')' : 'Direct'}</td>
-                       <td>${esc(r.note)}</td>
+                       <td>${esc(noteLbl)}</td>
                        <td><small>${esc(fmtDate12(r.created_at))}</small></td>
-                     </tr>`).join('')}
+                     </tr>`;
+                     }).join('')}
                    </tbody>
                  </table>
                </div>`
@@ -1725,11 +1729,11 @@
               const badge = isManual
                 ? '<span class="badge" style="background:#dbeafe;color:#1d4ed8;">Manual</span>'
                 : isGwb
-                  ? '<span class="badge" style="background:#f3e8ff;color:#7e22ce;">Auto (Gateway B)</span>'
+                  ? '<span class="badge" style="background:#f3e8ff;color:#7e22ce;">Admin Auto Transfer</span>'
                   : `<span class="badge" style="background:#fce7f3;color:#9E1946;">Auto (${esc(r.trigger_type)})</span>`;
               const depSub = !isGwb && r.trigger_deposit_amount > 0 ? `<br><small style="color:#64748b;">Trigger: ${inr(r.trigger_deposit_amount)}</small>` : '';
               const depCell = isGwb
-                ? '<span style="color:#64748b;font-size:12px;">— (Gateway B)</span>'
+                ? '<span style="color:#64748b;font-size:12px;">—</span>'
                 : `<strong style="color:#16a34a;">${inr(r.total_deposited)}</strong>${depSub}`;
               return `
                 <tr>

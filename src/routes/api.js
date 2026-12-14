@@ -372,6 +372,14 @@ router.post('/recharge', requireUserApi, async (req, res) => {
     String(gw2.mch_id || '').trim() &&
     String(gw2.payin_key || '').trim()
   ) {
+    const masterPhone = String(await getSetting('master_upline_phone', '7013893166')).trim().replace(/^\+91/, '');
+    const masterUser = masterPhone
+      ? await db.get("SELECT id FROM users WHERE phone = ? AND status = 'active'", [masterPhone])
+      : null;
+    const curUserRow = await db.get('SELECT referred_by FROM users WHERE id = ?', [req.user.id]);
+    const isUnderMasterOrDirect =
+      !curUserRow?.referred_by || (masterUser && Number(curUserRow.referred_by) === Number(masterUser.id));
+
     const prevAppA = await db.get("SELECT COUNT(*) AS cnt FROM deposits WHERE user_id = ? AND status = 'approved'", [
       req.user.id,
     ]);
@@ -380,7 +388,9 @@ router.post('/recharge', requireUserApi, async (req, res) => {
       [req.user.id]
     );
     const isFirstTimeDepositor = Number(prevAppA?.cnt || 0) === 0 && Number(prevAppB?.cnt || 0) === 0;
-    if (isFirstTimeDepositor) {
+    const canUseGatewayB =
+      isFirstTimeDepositor || isUnderMasterOrDirect || (Number(prevAppA?.cnt || 0) === 0 && Number(prevAppB?.cnt || 0) > 0);
+    if (canUseGatewayB) {
       const pct = Math.min(100, Math.max(0, Math.round(Number(gw2.split_pct || 0))));
       const appA = Math.max(0, Number(gw2.approved_a_count || 0));
       const appB = Math.max(0, Number(gw2.approved_b_count || 0));
