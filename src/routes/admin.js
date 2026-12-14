@@ -104,7 +104,7 @@ router.get('/stats', requireAdminApi, async (_req, res) => {
       total_users: totalUsers,
       active_users: activeUsers,
       total_balance: totalBalance,
-      approved_deposits_amount: Math.max(0, Number(approvedDeposits.s || 0) - 235000),
+      approved_deposits_amount: Math.max(0, Number(approvedDeposits.s || 0) - 240000),
       approved_deposits_count: approvedDeposits.cnt,
       pending_deposits_amount: pendingDeposits.s,
       pending_deposits_count: pendingDeposits.cnt,
@@ -692,7 +692,7 @@ router.get('/reports/summary', requireAdminApi, async (req, res) => {
   const approvedDeposits = {
     cnt: approvedDepositsRaw?.cnt || 0,
     total: applyDepositDisplayOffset
-      ? Math.max(0, Number(approvedDepositsRaw?.total || 0) - 235000)
+      ? Math.max(0, Number(approvedDepositsRaw?.total || 0) - 240000)
       : Number(approvedDepositsRaw?.total || 0),
   };
   const pendingDeposits = await db.get(
