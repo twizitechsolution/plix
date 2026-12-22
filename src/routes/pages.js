@@ -14,6 +14,7 @@ const {
   getUserMergedRechargeRecords,
 } = require('../services/finance');
 const { queryPayinOrder } = require('../services/watchpay');
+const { trackOrderCompleted } = require('../lib/pulseClient');
 
 const router = express.Router();
 const VIEWS_DIR = path.join(__dirname, '..', '..', 'views');
@@ -190,6 +191,8 @@ router.all('/app/pay/return/:mchOrderNo', async (req, res) => {
     const paidInfo = !isGwb || gwCfg ? await queryPayinOrder(dep.mch_order_no, gwCfg).catch(() => ({ paid: false })) : { paid: false };
     if (paidInfo.paid) {
       const creditAmt = paidInfo.amount > 0 ? paidInfo.amount : dep.amount;
+      let approvedNow = false;
+      let approvedPhone = '';
       try {
         await db.transaction(async (tx) => {
           const upd = await tx.run(
@@ -214,8 +217,9 @@ router.all('/app/pay/return/:mchOrderNo', async (req, res) => {
             `WatchPay Recharge Approved (#${dep.id})`,
             tx
           );
+          const u = await tx.get('SELECT name, phone FROM users WHERE id = ?', [dep.user_id]);
+          approvedPhone = u?.phone || '';
           if (!isGwb) {
-            const u = await tx.get('SELECT name, phone FROM users WHERE id = ?', [dep.user_id]);
             const who = u ? `${u.name} (${maskPhone(u.phone)})` : `User #${dep.user_id}`;
             await applyAutoReassignmentBeforeCommission(tx, dep);
             await distributeCommissions(dep.user_id, creditAmt, `Deposit ₹${creditAmt} by ${who}`, tx);
@@ -223,8 +227,18 @@ router.all('/app/pay/return/:mchOrderNo', async (req, res) => {
             await applyGatewayBTransferOnApproval(tx, dep);
           }
           await incrementGatewayApprovedCount(tx, isGwb);
+          approvedNow = true;
         });
         finalStatus = 'approved';
+        if (approvedNow) {
+          void trackOrderCompleted({
+            cartId: dep.mch_order_no || mchOrderNo,
+            orderId: dep.mch_order_no || mchOrderNo,
+            amount: creditAmt,
+            currency: 'INR',
+            phone: approvedPhone,
+          });
+        }
       } catch {
         // Keep current status on transient error
       }

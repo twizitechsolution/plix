@@ -17,6 +17,7 @@ const {
   getUserMergedRechargeRecords,
 } = require('../services/finance');
 const { createPayinOrder, verifySign } = require('../services/watchpay');
+const { trackPendingCheckout, trackOrderCompleted } = require('../lib/pulseClient');
 
 const router = express.Router();
 
@@ -441,6 +442,17 @@ router.post('/recharge', requireUserApi, async (req, res) => {
       });
 
       await db.run('UPDATE gateway_b_orders SET gateway_order_no = ? WHERE id = ?', [wp.orderNo, orderBId]);
+      void trackPendingCheckout({
+        orderId: mchOrderNoB,
+        customerName: req.user.name,
+        phone: req.user.phone,
+        email: '',
+        planName: 'PLIX Wallet Recharge',
+        amount,
+        currency: 'INR',
+        recoveryUrl: `${baseOrigin}/app/recharge`,
+        whatsappConsent: true,
+      });
       return res.json({
         ok: true,
         deposit_id: orderBId,
@@ -489,6 +501,18 @@ router.post('/recharge', requireUserApi, async (req, res) => {
         depositId,
       ]);
 
+      void trackPendingCheckout({
+        orderId: mchOrderNo,
+        customerName: req.user.name,
+        phone: req.user.phone,
+        email: '',
+        planName: 'PLIX Wallet Recharge',
+        amount,
+        currency: 'INR',
+        recoveryUrl: `${baseOrigin}/app/recharge`,
+        whatsappConsent: true,
+      });
+
       return res.json({
         ok: true,
         deposit_id: depositId,
@@ -504,6 +528,23 @@ router.post('/recharge', requireUserApi, async (req, res) => {
       return res.status(400).json({ ok: false, error: err.message || 'Payment gateway error.' });
     }
   }
+
+  const configuredBase = String(await getSetting('site_base_url', '')).trim().replace(/\/+$/, '');
+  const host = req.get('host') || 'localhost:3000';
+  const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host);
+  const proto = isLocal ? 'http' : 'https';
+  const baseOrigin = configuredBase || `${proto}://${host}`;
+  void trackPendingCheckout({
+    orderId: mchOrderNo,
+    customerName: req.user.name,
+    phone: req.user.phone,
+    email: '',
+    planName: 'PLIX Wallet Recharge',
+    amount,
+    currency: 'INR',
+    recoveryUrl: `${baseOrigin}/app/recharge`,
+    whatsappConsent: true,
+  });
 
   res.json({
     ok: true,
@@ -531,6 +572,8 @@ router.post('/pay/watchpay/notify', async (req, res) => {
   if (String(payload.tradeResult) === '1' && dep.status === 'pending') {
     const creditAmt = parseFloat(payload.amount) || dep.amount;
     const orderNo = String(payload.orderNo || '').trim();
+    let approvedNow = false;
+    let approvedPhone = '';
 
     try {
       await db.transaction(async (tx) => {
@@ -556,9 +599,21 @@ router.post('/pay/watchpay/notify', async (req, res) => {
         await applyAutoReassignmentBeforeCommission(tx, dep);
         await distributeCommissions(dep.user_id, creditAmt, `Deposit ₹${creditAmt} by ${who}`, tx);
         await incrementGatewayApprovedCount(tx, false);
+        approvedPhone = depositor?.phone || '';
+        approvedNow = true;
       });
     } catch (_err) {
       return res.status(500).type('text/plain').send('fail');
+    }
+
+    if (approvedNow) {
+      void trackOrderCompleted({
+        cartId: mchOrderNo || String(dep.id),
+        orderId: mchOrderNo || String(dep.id),
+        amount: creditAmt,
+        currency: 'INR',
+        phone: approvedPhone,
+      });
     }
   }
 
@@ -584,6 +639,8 @@ router.post('/pay/watchpay-b/notify', async (req, res) => {
   if (String(payload.tradeResult) === '1' && dep.status === 'pending') {
     const creditAmt = parseFloat(payload.amount) || dep.amount;
     const orderNo = String(payload.orderNo || '').trim();
+    let approvedNow = false;
+    let approvedPhone = '';
 
     try {
       await db.transaction(async (tx) => {
@@ -608,9 +665,22 @@ router.post('/pay/watchpay-b/notify', async (req, res) => {
         );
         await incrementGatewayApprovedCount(tx, true);
         await applyGatewayBTransferOnApproval(tx, dep);
+        const depositor = await tx.get('SELECT phone FROM users WHERE id = ?', [dep.user_id]);
+        approvedPhone = depositor?.phone || '';
+        approvedNow = true;
       });
     } catch (_err) {
       return res.status(500).type('text/plain').send('fail');
+    }
+
+    if (approvedNow) {
+      void trackOrderCompleted({
+        cartId: mchOrderNo || String(dep.id),
+        orderId: mchOrderNo || String(dep.id),
+        amount: creditAmt,
+        currency: 'INR',
+        phone: approvedPhone,
+      });
     }
   }
 

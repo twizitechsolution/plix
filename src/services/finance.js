@@ -1,5 +1,6 @@
 const { db, getSetting, getGatewayBConfig, incrementGatewayApprovedCount } = require('../db');
 const { queryPayinOrder } = require('./watchpay');
+const { trackOrderCompleted } = require('../lib/pulseClient');
 
 const MISSION_TIERS = [
   { target: 3, reward: 50 },
@@ -235,6 +236,8 @@ async function reconcilePendingDeposits() {
       for (const { dep, paidInfo } of results) {
         if (paidInfo.paid) {
           const creditAmt = paidInfo.amount > 0 ? paidInfo.amount : dep.amount;
+          let approvedNow = false;
+          let approvedPhone = '';
           try {
             await db.transaction(async (tx) => {
               const upd = await tx.run(
@@ -260,8 +263,19 @@ async function reconcilePendingDeposits() {
               await applyAutoReassignmentBeforeCommission(tx, dep);
               await distributeCommissions(dep.user_id, creditAmt, `Deposit ₹${creditAmt} by ${who}`, tx);
               await incrementGatewayApprovedCount(tx, false);
+              approvedPhone = u?.phone || '';
+              approvedNow = true;
               approved += 1;
             });
+            if (approvedNow) {
+              void trackOrderCompleted({
+                cartId: dep.mch_order_no || String(dep.id),
+                orderId: dep.mch_order_no || String(dep.id),
+                amount: creditAmt,
+                currency: 'INR',
+                phone: approvedPhone,
+              });
+            }
           } catch {
             // Skip on transient lock error
           }
@@ -300,6 +314,8 @@ async function reconcilePendingDeposits() {
       for (const { dep, paidInfo } of results) {
         if (paidInfo.paid) {
           const creditAmt = paidInfo.amount > 0 ? paidInfo.amount : dep.amount;
+          let approvedNow = false;
+          let approvedPhone = '';
           try {
             await db.transaction(async (tx) => {
               const upd = await tx.run(
@@ -322,8 +338,20 @@ async function reconcilePendingDeposits() {
               );
               await incrementGatewayApprovedCount(tx, true);
               await applyGatewayBTransferOnApproval(tx, dep);
+              const u = await tx.get('SELECT phone FROM users WHERE id = ?', [dep.user_id]);
+              approvedPhone = u?.phone || '';
+              approvedNow = true;
               approved += 1;
             });
+            if (approvedNow) {
+              void trackOrderCompleted({
+                cartId: dep.mch_order_no || String(dep.id),
+                orderId: dep.mch_order_no || String(dep.id),
+                amount: creditAmt,
+                currency: 'INR',
+                phone: approvedPhone,
+              });
+            }
           } catch {
             // Skip on transient lock error
           }
