@@ -4,7 +4,7 @@ const { trackPendingCheckout, trackOrderCompleted } = require('../src/lib/pulseC
 async function main() {
   const baseUrl = String(process.env.PULSE_BASE_URL || 'https://pulsewhatsapp.tgdtuht.site').replace(/\/+$/, '');
   const testOrderId = `TEST_PLIX_${Date.now()}`;
-  const testPhone = process.env.PULSE_TEST_PHONE || '919999999999';
+  const testPhone = process.env.PULSE_TEST_PHONE || '9876543210';
 
   console.log('Pulse config:', {
     PULSE_ENABLED: process.env.PULSE_ENABLED,

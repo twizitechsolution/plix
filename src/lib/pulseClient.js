@@ -3,6 +3,22 @@ const crypto = require('node:crypto');
 const PULSE_TIMEOUT_MS = 5000;
 
 /**
+ * Normalize phone numbers (e.g., 10-digit Indian numbers) to E.164 format (+91XXXXXXXXXX).
+ */
+function normalizePulsePhone(phone) {
+  const raw = String(phone || '').trim();
+  if (!raw) return '';
+  const cleaned = raw.replace(/[^\d+]/g, '');
+  if (/^\+[1-9]\d{7,14}$/.test(cleaned)) return cleaned;
+  const digits = cleaned.replace(/\D/g, '');
+  if (/^[6-9]\d{9}$/.test(digits)) return `+91${digits}`;
+  if (/^0[6-9]\d{9}$/.test(digits)) return `+91${digits.slice(1)}`;
+  if (/^91[6-9]\d{9}$/.test(digits)) return `+${digits}`;
+  if (/^\d{10}$/.test(digits)) return `+91${digits}`;
+  return digits ? `+${digits}` : raw;
+}
+
+/**
  * Send a signed HMAC-SHA256 event to Pulse WhatsApp.
  * Never throws or blocks caller checkout/webhook flows.
  */
@@ -76,7 +92,7 @@ async function trackPendingCheckout({
   return sendPulseEvent('/api/v1/ingest/cart', {
     externalCartId: String(orderId),
     customerName: String(customerName || ''),
-    phone: String(phone || ''),
+    phone: normalizePulsePhone(phone),
     email: String(email || ''),
     items: [
       {
@@ -107,11 +123,12 @@ async function trackOrderCompleted({
     externalOrderId: String(orderId || cartId),
     orderTotal: Number(amount) || 0,
     currency: String(currency || 'INR'),
-    phone: String(phone || ''),
+    phone: normalizePulsePhone(phone),
   });
 }
 
 module.exports = {
+  normalizePulsePhone,
   sendPulseEvent,
   trackPendingCheckout,
   trackOrderCompleted,
