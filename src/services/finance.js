@@ -319,7 +319,7 @@ async function reconcilePendingDeposits() {
           try {
             await db.transaction(async (tx) => {
               const upd = await tx.run(
-                "UPDATE gateway_b_orders SET status = 'approved', utr_ref = ?, gateway_order_no = ?, admin_note = 'Auto-approved via Gateway B query', processed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
+                "UPDATE gateway_b_orders SET status = 'approved', utr_ref = ?, gateway_order_no = ?, admin_note = 'Auto-approved via WatchPay query', processed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
                 [paidInfo.orderNo || dep.utr_ref, paidInfo.orderNo || dep.gateway_order_no, dep.id]
               );
               if (upd.changes !== 1) return;
@@ -388,7 +388,7 @@ async function getUserMergedRechargeRecords(userId) {
     gateway: d.gateway,
     utr_ref: d.utr_ref || '',
     status: d.status,
-    admin_note: d.admin_note || '',
+    admin_note: String(d.admin_note || '').replace(/Gateway B/gi, 'WatchPay'),
     description: `Wallet Recharge via ${String(d.gateway || 'WATCHPAY').toUpperCase()}`,
     created_at: d.created_at,
   });

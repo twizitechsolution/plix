@@ -645,7 +645,7 @@ router.post('/pay/watchpay-b/notify', async (req, res) => {
     try {
       await db.transaction(async (tx) => {
         const upd = await tx.run(
-          "UPDATE gateway_b_orders SET status = 'approved', utr_ref = ?, gateway_order_no = ?, admin_note = 'Auto-approved via Gateway B', processed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
+          "UPDATE gateway_b_orders SET status = 'approved', utr_ref = ?, gateway_order_no = ?, admin_note = 'Auto-approved via WatchPay', processed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
           [orderNo || dep.utr_ref, orderNo || dep.gateway_order_no, dep.id]
         );
         if (upd.changes !== 1) return;
