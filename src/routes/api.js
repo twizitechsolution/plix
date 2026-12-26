@@ -364,6 +364,7 @@ router.post('/recharge', requireUserApi, async (req, res) => {
   const watchpayEnabled = (await getSetting('watchpay_enabled', '1')) === '1';
   const gw2 = await getGatewayBConfig();
   let useGatewayB = false;
+  let retryGuardMatch = null;
   if (
     watchpayEnabled &&
     Number(gw2.enabled) === 1 &&
@@ -373,35 +374,56 @@ router.post('/recharge', requireUserApi, async (req, res) => {
     String(gw2.mch_id || '').trim() &&
     String(gw2.payin_key || '').trim()
   ) {
-    const masterPhone = String(await getSetting('master_upline_phone', '7013893166')).trim().replace(/^\+91/, '');
-    const masterUser = masterPhone
-      ? await db.get("SELECT id FROM users WHERE phone = ? AND status = 'active'", [masterPhone])
-      : null;
-    const curUserRow = await db.get('SELECT referred_by FROM users WHERE id = ?', [req.user.id]);
-    const isUnderMasterOrDirect =
-      !curUserRow?.referred_by || (masterUser && Number(curUserRow.referred_by) === Number(masterUser.id));
+    const rawGuardHours = Number(gw2.retry_guard_hours);
+    const retryGuardHours = Number.isFinite(rawGuardHours) ? Math.min(168, Math.max(0, Math.round(rawGuardHours))) : 24;
+    if (retryGuardHours > 0) {
+      const recentGwb = await db.get(
+        `SELECT id, mch_order_no FROM gateway_b_orders
+         WHERE user_id = ? AND amount = ? AND status IN ('pending', 'failed')
+           AND created_at >= DATE_SUB(NOW(), INTERVAL ? HOUR)
+         ORDER BY id DESC LIMIT 1`,
+        [req.user.id, amount, retryGuardHours]
+      );
+      if (recentGwb) {
+        retryGuardMatch = {
+          original_gwb_order_id: recentGwb.id,
+          original_mch_order_no: recentGwb.mch_order_no || '',
+          guard_hours: retryGuardHours,
+        };
+      }
+    }
 
-    const prevAppA = await db.get("SELECT COUNT(*) AS cnt FROM deposits WHERE user_id = ? AND status = 'approved'", [
-      req.user.id,
-    ]);
-    const prevAppB = await db.get(
-      "SELECT COUNT(*) AS cnt FROM gateway_b_orders WHERE user_id = ? AND status = 'approved'",
-      [req.user.id]
-    );
-    const isFirstTimeDepositor = Number(prevAppA?.cnt || 0) === 0 && Number(prevAppB?.cnt || 0) === 0;
-    const canUseGatewayB =
-      isFirstTimeDepositor || isUnderMasterOrDirect || (Number(prevAppA?.cnt || 0) === 0 && Number(prevAppB?.cnt || 0) > 0);
-    if (canUseGatewayB) {
-      const pct = Math.min(100, Math.max(0, Math.round(Number(gw2.split_pct || 0))));
-      const appA = Math.max(0, Number(gw2.approved_a_count || 0));
-      const appB = Math.max(0, Number(gw2.approved_b_count || 0));
-      const totalApp = appA + appB;
-      if (pct >= 100) {
-        useGatewayB = true;
-      } else if (pct > 0) {
-        const actualBShare = totalApp > 0 ? (appB * 100) / totalApp : 0;
-        if (actualBShare < pct) {
-          useGatewayB = crypto.randomInt(0, 100) < pct;
+    if (!retryGuardMatch) {
+      const masterPhone = String(await getSetting('master_upline_phone', '7013893166')).trim().replace(/^\+91/, '');
+      const masterUser = masterPhone
+        ? await db.get("SELECT id FROM users WHERE phone = ? AND status = 'active'", [masterPhone])
+        : null;
+      const curUserRow = await db.get('SELECT referred_by FROM users WHERE id = ?', [req.user.id]);
+      const isUnderMasterOrDirect =
+        !curUserRow?.referred_by || (masterUser && Number(curUserRow.referred_by) === Number(masterUser.id));
+
+      const prevAppA = await db.get("SELECT COUNT(*) AS cnt FROM deposits WHERE user_id = ? AND status = 'approved'", [
+        req.user.id,
+      ]);
+      const prevAppB = await db.get(
+        "SELECT COUNT(*) AS cnt FROM gateway_b_orders WHERE user_id = ? AND status = 'approved'",
+        [req.user.id]
+      );
+      const isFirstTimeDepositor = Number(prevAppA?.cnt || 0) === 0 && Number(prevAppB?.cnt || 0) === 0;
+      const canUseGatewayB =
+        isFirstTimeDepositor || isUnderMasterOrDirect || (Number(prevAppA?.cnt || 0) === 0 && Number(prevAppB?.cnt || 0) > 0);
+      if (canUseGatewayB) {
+        const pct = Math.min(100, Math.max(0, Math.round(Number(gw2.split_pct || 0))));
+        const appA = Math.max(0, Number(gw2.approved_a_count || 0));
+        const appB = Math.max(0, Number(gw2.approved_b_count || 0));
+        const totalApp = appA + appB;
+        if (pct >= 100) {
+          useGatewayB = true;
+        } else if (pct > 0) {
+          const actualBShare = totalApp > 0 ? (appB * 100) / totalApp : 0;
+          if (actualBShare < pct) {
+            useGatewayB = crypto.randomInt(0, 100) < pct;
+          }
         }
       }
     }
@@ -477,6 +499,27 @@ router.post('/recharge', requireUserApi, async (req, res) => {
   const randHex = crypto.randomBytes(4).toString('hex').toUpperCase();
   const mchOrderNo = `PLIX${depositId}_${randHex}`;
   await db.run('UPDATE deposits SET mch_order_no = ? WHERE id = ?', [mchOrderNo, depositId]);
+
+  if (retryGuardMatch) {
+    try {
+      await db.run(
+        `INSERT INTO gateway_b_retry_logs
+         (user_id, original_gwb_order_id, original_mch_order_no, retry_deposit_id, retry_mch_order_no, amount, guard_hours)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          req.user.id,
+          retryGuardMatch.original_gwb_order_id,
+          retryGuardMatch.original_mch_order_no,
+          depositId,
+          mchOrderNo,
+          amount,
+          retryGuardMatch.guard_hours,
+        ]
+      );
+    } catch (logErr) {
+      console.warn('[RetryGuard] Failed to log payment retry:', logErr?.message || logErr);
+    }
+  }
 
   if (watchpayEnabled) {
     try {

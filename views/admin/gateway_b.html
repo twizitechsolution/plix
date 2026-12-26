@@ -143,6 +143,10 @@
           <input type="text" id="gbPayType" name="pay_type" placeholder="101" />
         </div>
         <div class="fg">
+          <label>Payment Retry Guard Window (Hours, 0=Off)</label>
+          <input type="number" id="gbRetryHours" name="retry_guard_hours" min="0" max="168" placeholder="24" />
+        </div>
+        <div class="fg">
           <label>Gateway B Base URL</label>
           <input type="text" id="gbBaseUrl" name="base_url" placeholder="https://api.wataiglobal.com" />
         </div>
@@ -209,6 +213,30 @@
         </table>
       </div>
       <div class="pager-bar" id="gwbPager"></div>
+    </div>
+
+    <!-- Payment Retry Log (Gateway B → Routed to Gateway A) -->
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title">
+          <span class="card-ico"><i class="fa-solid fa-clock-rotate-left"></i></span>
+          <span>Payment Retry Log (Same-Amount Routed to Gateway A)</span>
+        </div>
+        <small id="retryTotalLbl" style="color:#64748b;font-weight:600;"></small>
+      </div>
+      <div class="toolbar">
+        <span style="font-size:12px;color:#64748b;">Tracks retries where a user already had a pending/failed Gateway B order for the same amount within the guard window and the new order was forced to Gateway A.</span>
+        <input type="text" class="search-box" id="rSearch" placeholder="Search phone, user ID, order no..." oninput="loadRetries(1)" />
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr><th>ID</th><th>User</th><th>Amount</th><th>Original Gateway B Order</th><th>Routed Gateway A Order</th><th>Window</th><th>Date (IST 12h)</th></tr>
+          </thead>
+          <tbody id="retryTbody"></tbody>
+        </table>
+      </div>
+      <div class="pager-bar" id="retryPager"></div>
     </div>
   </main>
 
@@ -293,6 +321,7 @@
       document.getElementById('gbEnabled').value = Number(c.enabled) === 1 ? '1' : '0';
       document.getElementById('gbSplit').value = c.split_pct ?? 20;
       document.getElementById('gbPayType').value = c.pay_type || '101';
+      document.getElementById('gbRetryHours').value = c.retry_guard_hours ?? 24;
       document.getElementById('gbBaseUrl').value = c.base_url || '';
       document.getElementById('gbMchId').value = c.mch_id || '';
       document.getElementById('gbPayinKey').value = c.payin_key || '';
@@ -341,6 +370,48 @@
           <button class="btn btn-outline btn-sm" ${p >= tp ? 'disabled' : ''} onclick="loadGatewayB(${tp})">Last</button>
         </div>
       `;
+
+      loadRetries(1);
+    }
+
+    let retryCurPage = 1;
+    async function loadRetries(page) {
+      if (page) retryCurPage = page;
+      const from = document.getElementById('fFrom').value || getISTToday(0);
+      const to = document.getElementById('fTo').value || getISTToday(0);
+      const q = document.getElementById('rSearch').value.trim();
+
+      const res = await fetch(`${SECRET_API}/retries?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&q=${encodeURIComponent(q)}&page=${retryCurPage}&limit=20`);
+      if (res.status === 401) { window.location.href = '/piksa-manage-area/login'; return; }
+      const data = await res.json();
+      if (!data.ok) return;
+
+      document.getElementById('retryTotalLbl').textContent = `${data.total || 0} retry event(s)`;
+      const rows = data.rows || [];
+      document.getElementById('retryTbody').innerHTML = rows.length
+        ? rows.map((r) => `
+          <tr>
+            <td>#${r.id}</td>
+            <td><strong>${esc(r.user_phone)}</strong> <span style="color:#64748b;">(#${r.user_id})</span><br><small style="color:#64748b;">${esc(r.user_name || '')}</small></td>
+            <td><strong>${inr(r.amount)}</strong></td>
+            <td>#${r.original_gwb_order_id}<br><small style="color:#64748b;">${esc(r.original_mch_order_no || '')}</small></td>
+            <td>${r.retry_deposit_id ? '#' + r.retry_deposit_id : '—'}<br><small style="color:#64748b;">${esc(r.retry_mch_order_no || '')}</small></td>
+            <td><span class="badge badge-pending">${Number(r.guard_hours || 24)}h</span></td>
+            <td><small>${esc(fmtDate12(r.created_at))}</small></td>
+          </tr>
+        `).join('')
+        : '<tr><td colspan="7" style="text-align:center;color:#64748b;">No payment retry events found in this date range.</td></tr>';
+
+      const rp = Number(data.page || 1), rtp = Math.max(1, Number(data.total_pages || 1));
+      document.getElementById('retryPager').innerHTML = `
+        <span>Page <strong>${rp}</strong> of <strong>${rtp}</strong> (${data.total || 0} total)</span>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-outline btn-sm" ${rp <= 1 ? 'disabled' : ''} onclick="loadRetries(1)">First</button>
+          <button class="btn btn-outline btn-sm" ${rp <= 1 ? 'disabled' : ''} onclick="loadRetries(${rp - 1})">&laquo; Prev</button>
+          <button class="btn btn-outline btn-sm" ${rp >= rtp ? 'disabled' : ''} onclick="loadRetries(${rp + 1})">Next &raquo;</button>
+          <button class="btn btn-outline btn-sm" ${rp >= rtp ? 'disabled' : ''} onclick="loadRetries(${rtp})">Last</button>
+        </div>
+      `;
     }
 
     document.getElementById('gwbForm').addEventListener('submit', async (e) => {
@@ -349,6 +420,7 @@
         enabled: document.getElementById('gbEnabled').value,
         split_pct: document.getElementById('gbSplit').value,
         pay_type: document.getElementById('gbPayType').value.trim(),
+        retry_guard_hours: document.getElementById('gbRetryHours').value,
         base_url: document.getElementById('gbBaseUrl').value.trim(),
         mch_id: document.getElementById('gbMchId').value.trim(),
         payin_key: document.getElementById('gbPayinKey').value.trim(),

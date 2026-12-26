@@ -175,6 +175,7 @@ CREATE TABLE IF NOT EXISTS gateway_b_config (
   order_counter INT NOT NULL DEFAULT 0,
   approved_a_count INT NOT NULL DEFAULT 0,
   approved_b_count INT NOT NULL DEFAULT 0,
+  retry_guard_hours INT NOT NULL DEFAULT 24,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -192,6 +193,21 @@ CREATE TABLE IF NOT EXISTS gateway_b_orders (
   INDEX idx_gwb_user (user_id),
   INDEX idx_gwb_status (status),
   CONSTRAINT fk_gwb_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS gateway_b_retry_logs (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  original_gwb_order_id INT NOT NULL,
+  original_mch_order_no VARCHAR(128) NOT NULL DEFAULT '',
+  retry_deposit_id INT NULL,
+  retry_mch_order_no VARCHAR(128) NOT NULL DEFAULT '',
+  amount DOUBLE NOT NULL,
+  guard_hours INT NOT NULL DEFAULT 24,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_gwb_retry_user (user_id),
+  INDEX idx_gwb_retry_created (created_at),
+  CONSTRAINT fk_gwb_retry_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS settings (

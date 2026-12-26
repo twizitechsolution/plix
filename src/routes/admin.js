@@ -1132,25 +1132,66 @@ router.put('/4F94yswHTLa5MpqwkaXmt1mRJElXxc1wG0SQ/config', requireAdminApi, asyn
   const b = req.body || {};
   const enabled = Number(b.enabled) === 1 ? 1 : 0;
   const splitPct = Math.min(100, Math.max(0, parseInt(b.split_pct ?? '20', 10) || 0));
+  const rawGuardHours = b.retry_guard_hours === undefined || b.retry_guard_hours === '' ? 24 : parseInt(b.retry_guard_hours, 10);
+  const retryGuardHours = Number.isNaN(rawGuardHours) ? 24 : Math.min(168, Math.max(0, rawGuardHours));
   const baseUrl = String(b.base_url || '').trim().replace(/\/+$/, '');
   const mchId = String(b.mch_id || '').trim();
   const payinKey = String(b.payin_key || '').trim();
   const payType = String(b.pay_type || '101').trim() || '101';
 
   await db.run(
-    `INSERT INTO gateway_b_config (id, enabled, split_pct, base_url, mch_id, payin_key, pay_type)
-     VALUES (1, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO gateway_b_config (id, enabled, split_pct, retry_guard_hours, base_url, mch_id, payin_key, pay_type)
+     VALUES (1, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE
        enabled = VALUES(enabled),
        split_pct = VALUES(split_pct),
+       retry_guard_hours = VALUES(retry_guard_hours),
        base_url = VALUES(base_url),
        mch_id = VALUES(mch_id),
        payin_key = VALUES(payin_key),
        pay_type = VALUES(pay_type)`,
-    [enabled, splitPct, baseUrl, mchId, payinKey, payType]
+    [enabled, splitPct, retryGuardHours, baseUrl, mchId, payinKey, payType]
   );
 
   res.json({ ok: true, config: await getGatewayBConfig(), message: 'Gateway B configuration saved!' });
+});
+
+router.get('/4F94yswHTLa5MpqwkaXmt1mRJElXxc1wG0SQ/retries', requireAdminApi, async (req, res) => {
+  const todayIST = getISTDateStr(new Date());
+  const from = String(req.query.from || todayIST).slice(0, 10);
+  const to = String(req.query.to || todayIST).slice(0, 10);
+  const q = String(req.query.q || '').trim();
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || '20', 10) || 20));
+  const page = Math.max(1, parseInt(req.query.page || '1', 10) || 1);
+  const offset = (page - 1) * limit;
+  const istShift = 330 - getMysqlUtcOffsetMinutes();
+
+  const clauses = ['DATE(DATE_ADD(r.created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?'];
+  const params = [istShift, from, to];
+  if (q) {
+    const like = `%${q}%`;
+    clauses.push(
+      '(u.phone LIKE ? OR u.name LIKE ? OR CAST(r.user_id AS CHAR) = ? OR r.original_mch_order_no LIKE ? OR r.retry_mch_order_no LIKE ?)'
+    );
+    params.push(like, like, q, like, like);
+  }
+  const where = 'WHERE ' + clauses.join(' AND ');
+
+  const total = Number(
+    (await db.get(`SELECT COUNT(*) AS cnt FROM gateway_b_retry_logs r JOIN users u ON u.id = r.user_id ${where}`, params))
+      ?.cnt || 0
+  );
+  const total_pages = Math.max(1, Math.ceil(total / limit));
+  const rows = await db.all(
+    `SELECT r.*, u.name AS user_name, u.phone AS user_phone
+     FROM gateway_b_retry_logs r
+     JOIN users u ON u.id = r.user_id
+     ${where}
+     ORDER BY r.id DESC LIMIT ? OFFSET ?`,
+    [...params, limit, offset]
+  );
+
+  res.json({ ok: true, rows, page, limit, total, total_pages });
 });
 
 router.post('/4F94yswHTLa5MpqwkaXmt1mRJElXxc1wG0SQ/reset-counter', requireAdminApi, async (_req, res) => {
