@@ -156,6 +156,7 @@ router.patch('/users/:id', requireAdminApi, async (req, res) => {
   if (!user) return res.status(404).json({ ok: false, error: 'User not found.' });
 
   const { status, vip_level, name, balance_delta, balance_reason, referred_by_ref } = req.body || {};
+  let transferInfo = null;
   if (status && ['active', 'banned'].includes(status)) {
     await db.run('UPDATE users SET status = ? WHERE id = ?', [status, userId]);
   }
@@ -182,7 +183,6 @@ router.patch('/users/:id', requireAdminApi, async (req, res) => {
       }
       newUplineId = target.id;
     }
-    let transferInfo = null;
     if ((user.referred_by || null) !== newUplineId) {
       transferInfo = await reassignUserWithCommissions(user, user.referred_by || null, newUplineId);
     }

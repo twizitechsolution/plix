@@ -89,10 +89,14 @@ async function trackPendingCheckout({
   whatsappConsent = true,
 }) {
   const numericAmount = Number(amount) || 0;
+  const normalizedPhone = normalizePulsePhone(phone);
+  if (!/^\+91[6-9]\d{9}$/.test(normalizedPhone) && !/^\+(?!91)[1-9]\d{7,14}$/.test(normalizedPhone)) {
+    return { ok: false, skipped: true, reason: 'Invalid phone format for Pulse' };
+  }
   return sendPulseEvent('/api/v1/ingest/cart', {
     externalCartId: String(orderId),
     customerName: String(customerName || ''),
-    phone: normalizePulsePhone(phone),
+    phone: normalizedPhone,
     email: String(email || ''),
     items: [
       {
