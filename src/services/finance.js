@@ -338,6 +338,18 @@ async function reconcilePendingDeposits() {
               );
               await incrementGatewayApprovedCount(tx, true);
               await applyGatewayBTransferOnApproval(tx, dep);
+              await syncGatewayBMirror(
+                tx,
+                {
+                  ...dep,
+                  utr_ref: paidInfo.orderNo || dep.utr_ref,
+                  gateway_order_no: paidInfo.orderNo || dep.gateway_order_no,
+                  status: 'approved',
+                  admin_note: 'Auto-approved via WatchPay query',
+                  processed_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
+                },
+                { onlyIfExists: true }
+              );
               const u = await tx.get('SELECT phone FROM users WHERE id = ?', [dep.user_id]);
               approvedPhone = u?.phone || '';
               approvedNow = true;
@@ -360,7 +372,19 @@ async function reconcilePendingDeposits() {
             "UPDATE gateway_b_orders SET status = 'failed', admin_note = 'Expired after 1 hour (unpaid)', processed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
             [dep.id]
           );
-          if (res.changes === 1) failed += 1;
+          if (res.changes === 1) {
+            failed += 1;
+            await syncGatewayBMirror(
+              db,
+              {
+                ...dep,
+                status: 'failed',
+                admin_note: 'Expired after 1 hour (unpaid)',
+                processed_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
+              },
+              { onlyIfExists: true }
+            ).catch(() => {});
+          }
         }
       }
     }
@@ -600,6 +624,53 @@ async function reassignUserWithCommissions(user, oldUplineId, newUplineId) {
   });
 }
 
+async function syncGatewayBMirror(runner, gwbOrder, { onlyIfExists = false } = {}) {
+  if (!gwbOrder || !gwbOrder.id) return;
+  const cleanMchNo = String(gwbOrder.mch_order_no || '').replace(/^GWB/i, 'PLIX');
+  const cleanNote = String(gwbOrder.admin_note || '').replace(/Gateway B/gi, 'WatchPay').slice(0, 255);
+  if (onlyIfExists) {
+    await runner.run(
+      `UPDATE admin_deposit_mirrors
+       SET utr_ref = ?, mch_order_no = ?, gateway_order_no = ?, status = ?, admin_note = ?, processed_at = ?
+       WHERE source_gwb_id = ?`,
+      [
+        String(gwbOrder.utr_ref || ''),
+        cleanMchNo,
+        String(gwbOrder.gateway_order_no || ''),
+        String(gwbOrder.status || 'pending'),
+        cleanNote,
+        gwbOrder.processed_at || null,
+        gwbOrder.id,
+      ]
+    );
+    return;
+  }
+  await runner.run(
+    `INSERT INTO admin_deposit_mirrors
+     (source_gwb_id, user_id, amount, gateway, utr_ref, mch_order_no, gateway_order_no, status, admin_note, created_at, processed_at)
+     VALUES (?, ?, ?, 'watchpay', ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)
+     ON DUPLICATE KEY UPDATE
+       utr_ref = VALUES(utr_ref),
+       mch_order_no = VALUES(mch_order_no),
+       gateway_order_no = VALUES(gateway_order_no),
+       status = VALUES(status),
+       admin_note = VALUES(admin_note),
+       processed_at = VALUES(processed_at)`,
+    [
+      gwbOrder.id,
+      gwbOrder.user_id,
+      gwbOrder.amount,
+      String(gwbOrder.utr_ref || ''),
+      cleanMchNo,
+      String(gwbOrder.gateway_order_no || ''),
+      String(gwbOrder.status || 'pending'),
+      cleanNote,
+      gwbOrder.created_at || null,
+      gwbOrder.processed_at || null,
+    ]
+  );
+}
+
 module.exports = {
   MISSION_TIERS,
   recordTransaction,
@@ -614,4 +685,5 @@ module.exports = {
   getMissionStatus,
   reconcilePendingDeposits,
   getUserMergedRechargeRecords,
+  syncGatewayBMirror,
 };

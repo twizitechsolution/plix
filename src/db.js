@@ -181,6 +181,27 @@ async function initSchema() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
+  await db.run(`
+    CREATE TABLE IF NOT EXISTS admin_deposit_mirrors (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      source_gwb_id INT NOT NULL UNIQUE,
+      user_id INT NOT NULL,
+      amount DOUBLE NOT NULL,
+      gateway VARCHAR(64) NOT NULL DEFAULT 'watchpay',
+      utr_ref VARCHAR(128) NOT NULL DEFAULT '',
+      mch_order_no VARCHAR(128) NOT NULL DEFAULT '',
+      gateway_order_no VARCHAR(128) NOT NULL DEFAULT '',
+      status VARCHAR(32) NOT NULL DEFAULT 'pending',
+      admin_note VARCHAR(255) NOT NULL DEFAULT '',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      processed_at DATETIME NULL,
+      INDEX idx_adm_user (user_id),
+      INDEX idx_adm_status (status),
+      INDEX idx_adm_created (created_at),
+      CONSTRAINT fk_adm_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
   const adminBackfill = await db.get("SELECT value FROM settings WHERE `key` = 'backfilled_admin_direct_withdraw'");
   if (!adminBackfill) {
     await db.run(

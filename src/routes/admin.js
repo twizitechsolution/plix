@@ -15,6 +15,14 @@ const {
 const router = express.Router();
 
 const uploadDir = path.join(__dirname, '..', '..', 'public', 'img');
+
+const COMBINED_DEPOSITS_SQL = `(
+  SELECT id, user_id, amount, gateway, utr_ref, mch_order_no, gateway_order_no, status, admin_note, created_at, processed_at
+  FROM deposits
+  UNION ALL
+  SELECT id, user_id, amount, gateway, utr_ref, mch_order_no, gateway_order_no, status, admin_note, created_at, processed_at
+  FROM admin_deposit_mirrors
+)`;
 fs.mkdirSync(uploadDir, { recursive: true });
 const upload = multer({
   storage: multer.diskStorage({
@@ -81,10 +89,10 @@ router.get('/stats', requireAdminApi, async (_req, res) => {
   const totalBalance = (await db.get('SELECT COALESCE(SUM(balance), 0) AS s FROM users')).s;
 
   const approvedDeposits = await db.get(
-    "SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM deposits WHERE status = 'approved'"
+    `SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM ${COMBINED_DEPOSITS_SQL} d WHERE d.status = 'approved'`
   );
   const pendingDeposits = await db.get(
-    "SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM deposits WHERE status = 'pending'"
+    `SELECT COALESCE(SUM(amount), 0) AS s, COUNT(*) AS cnt FROM ${COMBINED_DEPOSITS_SQL} d WHERE d.status = 'pending'`
   );
 
   const approvedWithdrawals = await db.get(
@@ -248,7 +256,7 @@ router.get('/users/:id/details', requireAdminApi, async (req, res) => {
   const plans = await db.all('SELECT * FROM user_plans WHERE user_id = ? ORDER BY id DESC', [userId]);
   const deposits = await db.all(
     `SELECT id, amount, gateway, utr_ref, mch_order_no, gateway_order_no, status, admin_note, created_at, processed_at
-     FROM deposits WHERE user_id = ? ORDER BY created_at DESC, id DESC`,
+     FROM ${COMBINED_DEPOSITS_SQL} d WHERE d.user_id = ? ORDER BY d.created_at DESC, d.id DESC`,
     [userId]
   );
   const withdrawals = await db.all(
@@ -465,14 +473,14 @@ router.get('/deposits', requireAdminApi, async (req, res) => {
   const where = clauses.length ? 'WHERE ' + clauses.join(' AND ') : '';
 
   const countRow = await db.get(
-    `SELECT COUNT(*) AS cnt FROM deposits d JOIN users u ON u.id = d.user_id ${where}`,
+    `SELECT COUNT(*) AS cnt FROM ${COMBINED_DEPOSITS_SQL} d JOIN users u ON u.id = d.user_id ${where}`,
     params
   );
   const total = Number(countRow?.cnt || 0);
   const total_pages = Math.max(1, Math.ceil(total / limit));
   const rows = await db.all(
     `SELECT d.*, u.name AS user_name, u.phone AS user_phone
-     FROM deposits d
+     FROM ${COMBINED_DEPOSITS_SQL} d
      JOIN users u ON u.id = d.user_id
      ${where}
      ORDER BY d.created_at DESC, d.id DESC LIMIT ? OFFSET ?`,
@@ -682,7 +690,7 @@ router.get('/reports/summary', requireAdminApi, async (req, res) => {
 
   const approvedDepositsRaw = await db.get(
     `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
-     FROM deposits WHERE status = 'approved' AND DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
+     FROM ${COMBINED_DEPOSITS_SQL} d WHERE d.status = 'approved' AND DATE(DATE_ADD(d.created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
     [istShift, from, to]
   );
   const fromMs = Date.parse(from + 'T00:00:00Z');
@@ -697,12 +705,12 @@ router.get('/reports/summary', requireAdminApi, async (req, res) => {
   };
   const pendingDeposits = await db.get(
     `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
-     FROM deposits WHERE status = 'pending' AND DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
+     FROM ${COMBINED_DEPOSITS_SQL} d WHERE d.status = 'pending' AND DATE(DATE_ADD(d.created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
     [istShift, from, to]
   );
   const failedDeposits = await db.get(
     `SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total
-     FROM deposits WHERE status IN ('failed', 'rejected') AND DATE(DATE_ADD(created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
+     FROM ${COMBINED_DEPOSITS_SQL} d WHERE d.status IN ('failed', 'rejected') AND DATE(DATE_ADD(d.created_at, INTERVAL ? MINUTE)) BETWEEN ? AND ?`,
     [istShift, from, to]
   );
 

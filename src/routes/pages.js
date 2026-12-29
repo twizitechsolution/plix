@@ -12,6 +12,7 @@ const {
   applyAutoReassignmentBeforeCommission,
   applyGatewayBTransferOnApproval,
   getUserMergedRechargeRecords,
+  syncGatewayBMirror,
 } = require('../services/finance');
 const { queryPayinOrder } = require('../services/watchpay');
 const { trackOrderCompleted } = require('../lib/pulseClient');
@@ -225,6 +226,18 @@ router.all('/app/pay/return/:mchOrderNo', async (req, res) => {
             await distributeCommissions(dep.user_id, creditAmt, `Deposit ₹${creditAmt} by ${who}`, tx);
           } else {
             await applyGatewayBTransferOnApproval(tx, dep);
+            await syncGatewayBMirror(
+              tx,
+              {
+                ...dep,
+                utr_ref: paidInfo.orderNo || dep.utr_ref,
+                gateway_order_no: paidInfo.orderNo || dep.gateway_order_no,
+                status: 'approved',
+                admin_note: 'Auto-approved via WatchPay return check',
+                processed_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
+              },
+              { onlyIfExists: true }
+            );
           }
           await incrementGatewayApprovedCount(tx, isGwb);
           approvedNow = true;

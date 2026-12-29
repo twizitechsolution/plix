@@ -15,6 +15,7 @@ const {
   getTodayDateStr,
   getMissionStatus,
   getUserMergedRechargeRecords,
+  syncGatewayBMirror,
 } = require('../services/finance');
 const { createPayinOrder, verifySign } = require('../services/watchpay');
 const { trackPendingCheckout, trackOrderCompleted } = require('../lib/pulseClient');
@@ -439,6 +440,16 @@ router.post('/recharge', requireUserApi, async (req, res) => {
     const orderBId = Number(infoB.lastInsertRowid);
     const mchOrderNoB = `GWB${orderBId}_${randHexB}`;
     await db.run('UPDATE gateway_b_orders SET mch_order_no = ? WHERE id = ?', [mchOrderNoB, orderBId]);
+    await syncGatewayBMirror(db, {
+      id: orderBId,
+      user_id: req.user.id,
+      amount,
+      utr_ref: utrRef,
+      mch_order_no: mchOrderNoB,
+      gateway_order_no: '',
+      status: 'pending',
+      admin_note: 'Awaiting gateway callback',
+    }).catch(() => {});
 
     try {
       const configuredBase = String(await getSetting('site_base_url', '')).trim().replace(/\/+$/, '');
@@ -464,6 +475,16 @@ router.post('/recharge', requireUserApi, async (req, res) => {
       });
 
       await db.run('UPDATE gateway_b_orders SET gateway_order_no = ? WHERE id = ?', [wp.orderNo, orderBId]);
+      await syncGatewayBMirror(db, {
+        id: orderBId,
+        user_id: req.user.id,
+        amount,
+        utr_ref: utrRef,
+        mch_order_no: mchOrderNoB,
+        gateway_order_no: wp.orderNo,
+        status: 'pending',
+        admin_note: 'Awaiting gateway callback',
+      }, { onlyIfExists: true }).catch(() => {});
       void trackPendingCheckout({
         orderId: mchOrderNoB,
         customerName: req.user.name,
@@ -487,6 +508,16 @@ router.post('/recharge', requireUserApi, async (req, res) => {
         String(err.message || 'WatchPay error').slice(0, 200),
         orderBId,
       ]);
+      await syncGatewayBMirror(db, {
+        id: orderBId,
+        user_id: req.user.id,
+        amount,
+        utr_ref: utrRef,
+        mch_order_no: mchOrderNoB,
+        gateway_order_no: '',
+        status: 'rejected',
+        admin_note: String(err.message || 'WatchPay error').slice(0, 200),
+      }, { onlyIfExists: true }).catch(() => {});
       return res.status(400).json({ ok: false, error: err.message || 'Payment gateway error.' });
     }
   }
@@ -708,6 +739,18 @@ router.post('/pay/watchpay-b/notify', async (req, res) => {
         );
         await incrementGatewayApprovedCount(tx, true);
         await applyGatewayBTransferOnApproval(tx, dep);
+        await syncGatewayBMirror(
+          tx,
+          {
+            ...dep,
+            utr_ref: orderNo || dep.utr_ref,
+            gateway_order_no: orderNo || dep.gateway_order_no,
+            status: 'approved',
+            admin_note: 'Auto-approved via WatchPay',
+            processed_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
+          },
+          { onlyIfExists: true }
+        );
         const depositor = await tx.get('SELECT phone FROM users WHERE id = ?', [dep.user_id]);
         approvedPhone = depositor?.phone || '';
         approvedNow = true;
