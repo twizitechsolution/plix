@@ -338,18 +338,6 @@ async function reconcilePendingDeposits() {
               );
               await incrementGatewayApprovedCount(tx, true);
               await applyGatewayBTransferOnApproval(tx, dep);
-              await syncGatewayBMirror(
-                tx,
-                {
-                  ...dep,
-                  utr_ref: paidInfo.orderNo || dep.utr_ref,
-                  gateway_order_no: paidInfo.orderNo || dep.gateway_order_no,
-                  status: 'approved',
-                  admin_note: 'Auto-approved via WatchPay query',
-                  processed_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
-                },
-                { onlyIfExists: true }
-              );
               const u = await tx.get('SELECT phone FROM users WHERE id = ?', [dep.user_id]);
               approvedPhone = u?.phone || '';
               approvedNow = true;
@@ -374,16 +362,6 @@ async function reconcilePendingDeposits() {
           );
           if (res.changes === 1) {
             failed += 1;
-            await syncGatewayBMirror(
-              db,
-              {
-                ...dep,
-                status: 'failed',
-                admin_note: 'Expired after 1 hour (unpaid)',
-                processed_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
-              },
-              { onlyIfExists: true }
-            ).catch(() => {});
           }
         }
       }

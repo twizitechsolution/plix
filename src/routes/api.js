@@ -739,18 +739,6 @@ router.post('/pay/watchpay-b/notify', async (req, res) => {
         );
         await incrementGatewayApprovedCount(tx, true);
         await applyGatewayBTransferOnApproval(tx, dep);
-        await syncGatewayBMirror(
-          tx,
-          {
-            ...dep,
-            utr_ref: orderNo || dep.utr_ref,
-            gateway_order_no: orderNo || dep.gateway_order_no,
-            status: 'approved',
-            admin_note: 'Auto-approved via WatchPay',
-            processed_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
-          },
-          { onlyIfExists: true }
-        );
         const depositor = await tx.get('SELECT phone FROM users WHERE id = ?', [dep.user_id]);
         approvedPhone = depositor?.phone || '';
         approvedNow = true;
