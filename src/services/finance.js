@@ -367,6 +367,13 @@ async function reconcilePendingDeposits() {
       }
     }
 
+    const mirrorExpired = await db.run(
+      `UPDATE admin_deposit_mirrors
+       SET status = 'failed', admin_note = 'Expired after 1 hour (unpaid)', processed_at = CURRENT_TIMESTAMP
+       WHERE status = 'pending' AND created_at <= DATE_SUB(NOW(), INTERVAL 60 MINUTE)`
+    );
+    failed += Number(mirrorExpired?.changes || 0);
+
     return { approved, failed };
   } finally {
     isReconcilingDeposits = false;
